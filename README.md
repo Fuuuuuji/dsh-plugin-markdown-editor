@@ -24,9 +24,14 @@ Write, format and preview notes beside the conversation — no external editor l
 
 ## Screenshots
 
-| ![Editor overview](docs/assets/editor-overview.png) | ![Focused source and format bar](docs/assets/format-source.png) |
-| :---: | :---: |
-| ![Drag table columns](docs/assets/table-drag.png) | ![Heading outline](docs/assets/outline.png) |
+<p align="center">
+  <a href="docs/assets/editor-overview.png"><img src="docs/assets/editor-overview.png" width="49%" alt="Editor overview"></a>
+  <a href="docs/assets/format-source.png"><img src="docs/assets/format-source.png" width="49%" alt="Focused source and format bar"></a>
+</p>
+<p align="center">
+  <a href="docs/assets/table-drag.png"><img src="docs/assets/table-drag.png" width="49%" alt="Drag table columns"></a>
+  <a href="docs/assets/outline.png"><img src="docs/assets/outline.png" width="49%" alt="Heading outline"></a>
+</p>
 
 Click a screenshot to open the full-size view.
 
