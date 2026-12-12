@@ -3,7 +3,7 @@
 > A native WYSIWYG Markdown editor built for DeepSeek Harness.  
 > Edit beside the conversation — no external editor like Typora required.
 
-Open any `.md` file and edit it in its typeset form: write, format and edit tables in place, with autosave. Switch to the Code view whenever you want the source. Markdown remains the single source of truth.
+The DSH Markdown Editor turns the right-side Markdown preview into an editable WYSIWYG editor. Open a `.md` file to edit, format, work with tables and navigate long notes; changes save automatically.
 
 ## Highlights
 
@@ -15,12 +15,12 @@ Open any `.md` file and edit it in its typeset form: write, format and edit tabl
 - **Safe writes** — authenticated Host route, version tokens and autosave; conflicts are surfaced instead of overwritten, BOM/CRLF preserved.
 - **Native visuals** — DSH theme tokens for color, radius, elevation and surfaces; light and dark themes supported.
 
-## Why it fits
+## Advantages
 
-- No context switch to Typora/Obsidian while chatting;
-- Markdown stays portable and editable;
-- Light main bundle; math, Mermaid and code highlighting load on demand;
-- Install and enable; disabling restores the native DSH preview.
+- Edit, format, navigate tables and long notes beside the conversation;
+- Ready after installation; no external editor required;
+- Math, Mermaid and code highlighting load on demand;
+- Disabling the plugin restores the native DSH preview.
 
 ## Screens
 

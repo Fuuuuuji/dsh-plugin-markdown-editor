@@ -1,0 +1,135 @@
+# DSH Markdown 编辑器
+
+[English](README.md) | 简体中文
+
+**专为 DeepSeek Harness 设计的 Markdown 原生编辑器。** 打开右侧的 `.md` 文件即可直接编辑：排版、表格、目录、自动保存都在同一个视图完成。
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Fuuuuuji/dsh-plugin-markdown-editor?color=5B5BD6)](https://github.com/Fuuuuuji/dsh-plugin-markdown-editor/releases)
+![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.1-5B5BD6)
+![CodeMirror 6](https://img.shields.io/badge/CodeMirror-6-1F2937)
+
+## 目录
+
+- [特点](#特点)
+- [截图](#截图)
+- [环境要求](#环境要求)
+- [安装](#安装)
+- [使用](#使用)
+- [快捷键](#快捷键)
+- [架构](#架构)
+- [开发](#开发)
+- [文档](#文档)
+- [贡献](#贡献)
+- [许可](#许可)
+
+## 特点
+
+- **所见即所得编辑。** 标题、列表、任务、引用、加粗、斜体、下划线、删除线、行内代码、高亮、链接、公式、脚注都在排版视图中直接编辑。
+- **浮动格式条。** 选中文字或把光标放进格式、标题、链接内部：显示源码标记，同时高亮对应的格式按钮。
+- **表格编辑。** 编辑单元格、行列菜单、对齐方式，拖动行/列重排；目标位置用品牌色表格线标出。
+- **标题目录。** 右侧紧凑目录显示层级和当前章节，悬停预览，点击跳转。
+- **自动保存与冲突保护。** 通过认证 Host 路由自动保存；外部修改会提示冲突，BOM/CRLF 原样保留。
+- **原生视觉。** 使用 DSH 主题 token，自动适配亮色和暗色。
+
+## 截图
+
+<p align="center">
+  <a href="docs/assets/editor-overview.png"><img src="docs/assets/editor-overview.png" width="49%" alt="编辑器总览：标题、列表和表格"></a>
+  <a href="docs/assets/format-source.png"><img src="docs/assets/format-source.png" width="49%" alt="聚焦加粗文字时显示源码和浮动格式条"></a>
+</p>
+<p align="center">
+  <a href="docs/assets/table-drag.png"><img src="docs/assets/table-drag.png" width="49%" alt="拖动表格列并显示落点线"></a>
+  <a href="docs/assets/outline.png"><img src="docs/assets/outline.png" width="49%" alt="右侧标题目录与悬停预览"></a>
+</p>
+
+点击截图可查看大图。
+
+## 环境要求
+
+- DeepSeek Harness Web 或 Desktop `0.3.0-rc.1`。
+- 一个包含 Markdown 文件的工作区。
+- 仅从源码构建时需要 Node.js 20+ 和 pnpm 9+。
+
+## 安装
+
+### 从源码安装
+
+```bash
+git clone https://github.com/Fuuuuuji/dsh-plugin-markdown-editor.git
+```
+
+然后在 **DSH → 插件 → 添加插件** 中选择克隆目录，或通过 DSH 插件工具安装：
+
+```text
+plugin_manager install_bundle({ target: "/absolute/path/to/dsh-plugin-markdown-editor" })
+```
+
+启用 **Markdown 编辑器**，重新打开任意 `.md` 文件。仓库已包含浏览器构建产物，安装无需构建。
+
+### 从源码构建
+
+```bash
+pnpm install
+pnpm run build
+```
+
+## 使用
+
+1. 在右侧预览中打开 Markdown 文件；
+2. 直接在排版视图中编辑，修改会自动保存；
+3. 选中文字或把光标放进语法单元，显示源码和格式条；
+4. 悬停右侧标题横线查看目录，点击跳转；
+5. 需要源码时在显示模式中选择「代码」。
+
+## 快捷键
+
+| 快捷键 | 操作 |
+|---|---|
+| `⌘B` / `Ctrl+B` | 加粗 |
+| `⌘I` / `Ctrl+I` | 斜体 |
+| `⌘E` / `Ctrl+E` | 行内代码 |
+| `⌘K` / `Ctrl+K` | 链接 |
+| `⌘⇧X` | 删除线 |
+| `⌘1`–`⌘4` | 标题 1–4 |
+| `⌘S` | 立即保存 |
+| `Tab` / `Shift+Tab` | 列表缩进 / 取消缩进 |
+
+## 架构
+
+| 层 | 职责 |
+|---|---|
+| `src/main.js` → `client.js` | 渲染器注册、懒加载壳、快捷键接管、表格右键菜单桥、显示模式清理。 |
+| `src/editor.js` → `client.editor.js` | CodeMirror surface、保存/草稿/冲突状态机、浮动编辑层、表格拖动、标题目录。 |
+| `src/decorations.js` | 单次扫描实时预览：inline ViewPlugin + block StateField、源码显示、列表、脚注、widget。 |
+| `src/extras.js` | 公式、Mermaid、表格、frontmatter 的 `markdownExtras` 注册表。 |
+| `src/katex-chunk.js` / `src/mermaid-chunk.js` | 按需加载的 KaTeX 和 Mermaid chunk。 |
+| `index.js` | Host：认证写路由、版本令牌、workspace 边界和原子写。 |
+
+## 开发
+
+```bash
+pnpm install
+pnpm run build
+pnpm test
+node test/visual/build.mjs   # 可选视觉测试页
+```
+
+离线测试覆盖注册、chunk 加载、编码往返、实时预览装饰、表格操作、格式化、目录收集和 Host 写路由。
+
+## 文档
+
+- [中文介绍](docs/INTRO.md)
+- [视觉与组件规范](docs/STYLE.md)
+- [技术细节](docs/DETAIL.md)
+- [更新日志](CHANGELOG.md)
+
+## 贡献
+
+欢迎提交 Issue 和 Pull Request。请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+
+## 许可
+
+[MIT](LICENSE) © DSH Markdown Editor contributors.
+
+基于 [CodeMirror 6](https://codemirror.net/)、[KaTeX](https://katex.org/) 和 [Mermaid](https://mermaid.js.org/) 构建。

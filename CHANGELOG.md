@@ -2,6 +2,15 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] - 2026-12-13
+
+### Documentation
+
+- README restructured to the community plugin template: language switch, badges, contents, direct feature statements, screenshots, installation, shortcuts, architecture and documentation links.
+- Added a Chinese README (`README.zh-CN.md`).
+- Documentation screenshots now use a dedicated generic template document instead of a sample note.
+- Removed process-style commentary from the plugin introduction.
+
 ## [2.2.0] - 2026-12-13
 
 ### Added

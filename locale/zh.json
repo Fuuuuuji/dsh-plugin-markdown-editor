@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Markdown 编辑器",
-    "description": "专为 DeepSeek Harness 设计的 Markdown 原生编辑器，所见即所得。无需打开 Typora 等外部编辑器，一边聊天一边编辑，沉浸式丝滑体验。",
+    "description": "专为 DeepSeek Harness 设计的 Markdown 原生编辑器：打开 .md 即可直接编辑、排版、表格与目录，自动保存并保护版本冲突。",
     "detail": "docs/INTRO.md"
   }
 }
