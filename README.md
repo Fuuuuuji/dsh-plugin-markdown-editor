@@ -8,6 +8,8 @@ Write, format and preview notes beside the conversation — no external editor l
 ![CodeMirror 6](https://img.shields.io/badge/CodeMirror-6-1F2937)
 ![Tests](https://img.shields.io/badge/tests-smoke%20passing-brightgreen)
 
+[中文介绍](docs/INTRO.md) · [Visual style](docs/STYLE.md) · [Technical details](docs/DETAIL.md)
+
 ![Editor overview](docs/assets/editor-overview.png)
 
 ## Features
