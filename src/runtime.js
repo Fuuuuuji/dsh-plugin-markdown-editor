@@ -1,0 +1,90 @@
+/**
+ * Client runtime face used by the editor body: exact reads, metadata, and the
+ * authenticated Host write route. The Host half is `index.js`.
+ *
+ * Remote methods resolve to `{ ok, value } | { ok: false, error }`; they do not
+ * throw on declared business failures, so every call is unwrapped here.
+ */
+
+/** Authenticated Host write route, document-relative so a mount prefix survives. */
+export const SAVE_ROUTE = 'api/markdown-editor.save'
+
+/**
+ * Unwrap one Client Remote result into its value or a thrown failure.
+ * @param {unknown} result - `{ ok, value }` or `{ ok: false, error }`.
+ * @returns {any} the business value.
+ */
+export function unwrapRemote(result) {
+  if (result !== null && typeof result === 'object' && typeof result.ok === 'boolean') {
+    if (result.ok === false) {
+      const failure = result.error
+      const error = new Error(typeof failure?.message === 'string' ? failure.message : 'remote call failed')
+      error.remoteFailure = failure
+      throw error
+    }
+    return result.value
+  }
+  return result
+}
+
+/**
+ * POST the save route.
+ * @param {object} body - request body.
+ * @returns {Promise<{ ok: true, version: string } | { ok: false, status: number, code?: string }>} the outcome.
+ */
+async function postSave(body) {
+  try {
+    const response = await fetch(SAVE_ROUTE, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const result = await response.json().catch(() => ({}))
+    if (response.ok) return { ok: true, version: typeof result.version === 'string' ? result.version : '' }
+    return { ok: false, status: response.status, code: typeof result.code === 'string' ? result.code : undefined }
+  } catch {
+    return { ok: false, status: 0, code: 'offline' }
+  }
+}
+
+/**
+ * Build the runtime object handed to the lazily loaded editor body.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - client plugin context.
+ * @returns {object} the runtime.
+ */
+export function createRuntime(ctx) {
+  return {
+    /**
+     * Read one file's exact bytes.
+     * @param {string} sessionId - authorizing Session.
+     * @param {string} path - workspace path.
+     * @param {AbortSignal} signal - cancellation.
+     * @returns {Promise<{ data: Uint8Array, version: string, bytes?: number }>} the read result.
+     */
+    readFile: async (sessionId, path, signal) => unwrapRemote(
+      await ctx.remote.workspaceFiles.readBytes(sessionId, path, {}, signal),
+    ),
+    /**
+     * Read one file's current metadata and version token.
+     * @param {string} sessionId - authorizing Session.
+     * @param {string} path - workspace path.
+     * @param {AbortSignal} signal - cancellation.
+     * @returns {Promise<{ version: string, bytes?: number }>} the stat result.
+     */
+    statFile: async (sessionId, path, signal) => unwrapRemote(
+      await ctx.remote.workspaceFiles.stat(sessionId, path, signal),
+    ),
+    /**
+     * Write one file through the authenticated Host route.
+     * @param {object} request - `{ sessionId, path, text, baseVersion, force? }`.
+     * @returns {Promise<object>} the outcome.
+     */
+    saveFile: (request) => postSave(request),
+    /**
+     * Create one new file (conflict backups and copies).
+     * @param {object} request - `{ sessionId, path, text }`.
+     * @returns {Promise<object>} the outcome.
+     */
+    createFile: (request) => postSave({ ...request, baseVersion: null }),
+  }
+}

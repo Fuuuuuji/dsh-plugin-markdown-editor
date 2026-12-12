@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
+
+## [2.2.0] - 2026-12-13
+
+### Added
+
+- Open-source project packaging: README, license, contribution and security docs.
+- Centered, equal-width screenshot gallery and visual style guide.
+- Compact right-side heading outline with hierarchy, current-section highlight and hover preview.
+- Drag-to-reorder table rows and columns with source highlighting and a drop-position line.
+- Focused source display for headings, inline formats and links, linked to the floating format bar.
+
+### Fixed
+
+- Same-length table reorders now replace the rendered widget DOM immediately.
+- Drag events work through document-level pointer/mouse listeners and geometric hit-testing.
+- Heading level changes work symmetrically in both directions.
+- CommonMark delimiter-flanking edge cases around CJK punctuation.
+- Heading line spacing now provides readable hierarchy without breaking the editor height map.
+
+## [2.0.0] - 2026-12-12
+
+- Unified WYSIWYG editor with autosave, conflict handling and encoding preservation.
+- Live preview for Markdown, tables, formulas, Mermaid, images, footnotes and frontmatter.
+- DSH native visual system, lazy KaTeX/Mermaid chunks and an extensible renderer registry.
+
+## [0.1.0] - 2026-12-11
+
+- Initial local DSH bundle.

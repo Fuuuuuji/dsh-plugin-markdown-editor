@@ -1,0 +1,6 @@
+# markdown-editor bundle: the browser half owns the editor, the Host half exposes
+# one authenticated write route for autosave.
+- insert:
+    - id: markdown-editor
+      name: '@local/dsh-plugin-markdown-editor'
+      config: {}

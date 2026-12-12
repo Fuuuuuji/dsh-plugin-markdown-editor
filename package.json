@@ -1,0 +1,87 @@
+{
+  "name": "@local/dsh-plugin-markdown-editor",
+  "version": "2.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Native WYSIWYG Markdown editor for DeepSeek Harness: edit, format and preview notes beside the conversation, with autosave and conflict protection.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "client.*.js",
+    "build.mjs",
+    "src",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "docs",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "SECURITY.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": false,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-documentpreview"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.3",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "katex": "0.18.7",
+    "mermaid": "^12.4.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/p1-smoke.mjs"
+  },
+  "license": "MIT",
+  "author": "DSH Markdown Editor contributors",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "markdown",
+    "wysiwyg",
+    "editor",
+    "codemirror",
+    "codemirror-6",
+    "plugin",
+    "table-editor"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Fuuuuuji/dsh-plugin-markdown-editor.git"
+  },
+  "homepage": "https://github.com/Fuuuuuji/dsh-plugin-markdown-editor#readme",
+  "bugs": {
+    "url": "https://github.com/Fuuuuuji/dsh-plugin-markdown-editor/issues"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  }
+}

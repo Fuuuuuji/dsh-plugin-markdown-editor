@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Markdown editor",
+    "description": "A native WYSIWYG Markdown editor built for DeepSeek Harness. Edit, format and preview notes beside the conversation — no external editor like Typora required.",
+    "detail": "docs/INTRO.en.md"
+  }
+}
