@@ -11,6 +11,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## Contents
 
+- [Demo](#demo)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Requirements](#requirements)
@@ -22,6 +23,14 @@ English | [简体中文](README.zh-CN.md)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
+
+## Demo
+
+<p align="center">
+  <a href="docs/assets/demo.mp4"><img src="docs/assets/demo.gif" width="80%" alt="Demo: editing, formatting, heading outline and table drag"></a>
+</p>
+
+▶ [Watch the MP4 demo](https://github.com/Fuuuuuji/dsh-plugin-markdown-editor/blob/main/docs/assets/demo.mp4) · [Open the example document](examples/demo.md)
 
 ## Features
 

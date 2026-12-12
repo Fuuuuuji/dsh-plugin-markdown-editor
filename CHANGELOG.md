@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.2] - 2026-12-13
+
+### Added
+
+- `examples/demo.md` template document for trying the editor.
+- Demo video (`docs/assets/demo.mp4`) and animated GIF preview in both READMEs.
+- Direct demo and example links in the English/Chinese READMEs and plugin introductions.
+
 ## [2.2.1] - 2026-12-13
 
 ### Documentation

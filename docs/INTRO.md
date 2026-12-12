@@ -22,6 +22,10 @@ DSH Markdown 编辑器把右侧 Markdown 预览升级为可编辑的所见即所
 - 公式、图表、代码高亮按需加载；
 - 停用后自动恢复 DSH 原生预览。
 
+## 视频演示
+
+[▶ 播放演示视频（MP4）](https://github.com/Fuuuuuji/dsh-plugin-markdown-editor/blob/main/docs/assets/demo.mp4) · [打开示例文档](https://github.com/Fuuuuuji/dsh-plugin-markdown-editor/blob/main/examples/demo.md)
+
 ## 界面
 
 | ![编辑器总览](assets/editor-overview.png) | ![聚焦源码与浮动格式条](assets/format-source.png) |

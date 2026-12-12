@@ -1,6 +1,7 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import editorSource from './editor-artifact.js'
+import demoDoc from '../../examples/demo.md'
 import { createExtraRegistry } from '../../src/extras.js'
 
 const query = new URLSearchParams(location.search)
@@ -61,54 +62,7 @@ const defaultDoc = [
   '普通段落，用于对比列表行的行高与换行。',
 ].join('\n')
 
-const showcaseDoc = [
-  '# Markdown 编辑器示例',
-  '',
-  '> 一份用于展示编辑、排版与导航能力的模板文档。',
-  '',
-  '## 快速开始',
-  '',
-  '打开任意 `.md` 文件，直接编辑内容，修改会自动保存。',
-  '',
-  '1. 点击文字即可编辑',
-  '2. 选中文字使用浮动格式条',
-  '3. 需要源码时切到「代码」视图',
-  '',
-  '## 格式示例',
-  '',
-  '**加粗**、*斜体*、<u>下划线</u>、~~删除线~~、`行内代码`、==高亮==，以及[链接](https://example.com)。',
-  '',
-  '## 表格示例',
-  '',
-  '| 功能 | 说明 | 状态 |',
-  '| --- | --- | --- |',
-  '| 所见即所得 | 打开即编辑 | 已支持 |',
-  '| 表格编辑 | 单元格与行列操作 | 已支持 |',
-  '| 标题目录 | 右侧层级导航 | 已支持 |',
-  '| 自动保存 | 冲突保护 | 已支持 |',
-  '',
-  '## 任务清单',
-  '',
-  '- [x] 完成基础编辑',
-  '- [x] 完成表格拖动',
-  '- [ ] 添加更多模板',
-  '',
-  '## 引用示例',
-  '',
-  '> 好的排版，让内容更容易被阅读。',
-  '',
-  '## 代码示例',
-  '',
-  '```js',
-  'export function hello() {',
-  "  return 'Hello, Markdown'",
-  '}',
-  '```',
-  '',
-  '## 小结',
-  '',
-  '编辑、排版、导航和保存都在同一个视图完成。',
-].join('\n')
+const showcaseDoc = demoDoc
 const doc = showcase ? showcaseDoc : defaultDoc
 
 const registry = createExtraRegistry()

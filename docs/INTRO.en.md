@@ -22,6 +22,10 @@ The DSH Markdown Editor turns the right-side Markdown preview into an editable W
 - Math, Mermaid and code highlighting load on demand;
 - Disabling the plugin restores the native DSH preview.
 
+## Demo video
+
+[▶ Watch the demo (MP4)](https://github.com/Fuuuuuji/dsh-plugin-markdown-editor/blob/main/docs/assets/demo.mp4) · [Open the example document](https://github.com/Fuuuuuji/dsh-plugin-markdown-editor/blob/main/examples/demo.md)
+
 ## Screens
 
 | ![Editor overview](assets/editor-overview.png) | ![Focused source and format bar](assets/format-source.png) |

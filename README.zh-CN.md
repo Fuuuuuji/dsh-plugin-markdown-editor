@@ -11,6 +11,7 @@
 
 ## 目录
 
+- [演示](#演示)
 - [特点](#特点)
 - [截图](#截图)
 - [环境要求](#环境要求)
@@ -22,6 +23,14 @@
 - [文档](#文档)
 - [贡献](#贡献)
 - [许可](#许可)
+
+## 演示
+
+<p align="center">
+  <a href="docs/assets/demo.mp4"><img src="docs/assets/demo.gif" width="80%" alt="演示：编辑、排版、标题目录和表格拖动"></a>
+</p>
+
+▶ [播放 MP4 视频](https://github.com/Fuuuuuji/dsh-plugin-markdown-editor/blob/main/docs/assets/demo.mp4) · [打开示例文档](examples/demo.md)
 
 ## 特点
 

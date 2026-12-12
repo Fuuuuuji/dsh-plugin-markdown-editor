@@ -8,6 +8,7 @@ await build({
   bundle: true,
   outfile: new URL('./bundle.js', import.meta.url).pathname,
   format: 'iife',
+  loader: { '.md': 'text' },
   define: { 'process.env.NODE_ENV': '"production"' },
   logLevel: 'warning',
 })
