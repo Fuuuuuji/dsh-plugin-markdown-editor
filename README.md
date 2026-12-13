@@ -37,7 +37,7 @@ English | [简体中文](README.zh-CN.md)
 - **WYSIWYG editing.** Headings, lists, tasks, quotes, bold, italic, underline, strikethrough, inline code, highlight, links, math and footnotes edit directly in the typeset view.
 - **Floating format bar.** Select text or place the cursor inside a format, heading or link: its source markers appear and the matching toolbar actions are active.
 - **Editable tables.** Edit cells, open row/column menus, change alignment, and drag rows or columns to reorder. A colored grid line marks the drop position.
-- **Path organization.** Use **路径整理** in the editor header to move the document's local images into the sibling `assets/` directory, rename them `<document>_<n>` in appearance order, and rewrite their links. Remote images are left untouched. Pasted or dropped images keep content-addressed names.
+- **Path organization.** Use **路径整理** in the editor header to move the document's local images and attachments (SVG, ZIP, PDF, DOCX, etc.) into the sibling `assets/` directory, rename them `<document>_<n>` in appearance order, and rewrite their links. Remote links are left untouched; non-previewable files render as native file cards.
 - **Heading outline.** A compact rail on the right shows the heading hierarchy and the current section; hover reveals a preview and clicking jumps to the heading.
 - **Autosave with conflict protection.** Changes save automatically through an authenticated Host route with version tokens. External edits produce a conflict prompt; BOM and CRLF are preserved.
 - **Rename-safe saves.** If a note is renamed outside DSH, the editor follows a unique renamed sibling; otherwise it preserves the buffer and lets you save it as a copy.
@@ -52,6 +52,15 @@ English | [简体中文](README.zh-CN.md)
 <p align="center">
   <a href="docs/assets/table-drag.png"><img src="docs/assets/table-drag.png" width="49%" alt="Dragging a table column with a drop-position line"></a>
   <a href="docs/assets/outline.png"><img src="docs/assets/outline.png" width="49%" alt="Compact heading outline with hover preview"></a>
+</p>
+
+
+### File cards
+
+Local non-image links render as native file cards; their contents are not loaded into the editor:
+
+<p align="center">
+  <img src="docs/assets/file-card.png" width="70%" alt="A ZIP attachment rendered as a native DSH file card">
 </p>
 
 Click any screenshot for the full-size image.

@@ -1017,6 +1017,30 @@ assert.equal(typeof imageCalls.edit[0].from, 'number')
 assert.ok(imageCalls.edit[0].to > imageCalls.edit[0].from)
 imageView.destroy()
 
+// Local file links render as native file cards instead of raw URLs.
+const fileLive = internals.createLivePreview({
+  resolveImage: (destination) => `api/file?path=${destination}`,
+  resolveFile: (destination) => `api/file?path=${destination}`,
+  extras: mainExports.__internals.createExtraRegistry(),
+  getRenderContext: () => ({ theme: 'default' }),
+})
+const fileHost = document.createElement('div')
+document.body.appendChild(fileHost)
+const fileView = new internals.EditorView({
+  parent: fileHost,
+  state: internals.EditorState.create({
+    doc: '前 [资料包](files/data.zip) 和 [笔记](other.md) 后\n\n![压缩包](files/archive.zip)\n',
+    extensions: [internals.markdown({ base: internals.markdownLanguage, extensions: [internals.GFM] }), fileLive.extension],
+  }),
+})
+await new Promise((resolve) => setTimeout(resolve, 30))
+const fileCards = fileView.contentDOM.querySelectorAll('.mde-file')
+assert.equal(fileCards.length, 2, 'file links and non-image image syntax render as file cards')
+assert.ok(fileCards[0].textContent.includes('data.zip'), 'the file card shows the basename')
+assert.ok(fileCards[0].textContent.includes('ZIP'), 'the file card shows the extension badge')
+assert.ok(!fileView.contentDOM.textContent.includes('other.md'), 'note links still render as links, not file cards')
+fileView.destroy()
+
 // commitImageLink rewrites alt and destination in one transaction.
 const imageEditHost = document.createElement('div')
 document.body.appendChild(imageEditHost)
@@ -1985,7 +2009,7 @@ const organizeContainer = document.createElement('div')
 document.body.appendChild(organizeContainer)
 const organizeMoves = []
 let organizeView
-const organizeDoc = '# 风险与收益\n\n![one](images/one.png)\n\n![remote](https://example.com/x.png)\n\n![two](assets/two.png)\n'
+const organizeDoc = '# 风险与收益\n\n![one](images/one.png)\n\n![remote](https://example.com/x.png)\n\n![two](assets/two.png)\n\n[archive](files/data.zip)\n\n[note](other.md)\n'
 const organizeRuntime = {
   readFile: async () => ({ data: new TextEncoder().encode(organizeDoc), version: 'v1', bytes: organizeDoc.length }),
   statFile: async () => ({ version: 'v1', bytes: organizeDoc.length }),
@@ -1993,11 +2017,11 @@ const organizeRuntime = {
   createFile: async () => ({ ok: true, version: 'v2' }),
   moveAsset: async (request) => {
     organizeMoves.push(request)
+    const extension = request.sourcePath.split('.').pop() ?? 'bin'
     return {
       ok: true,
-      path: `assets/风险与收益_${organizeMoves.length}.png`,
-      name: `风险与收益_${organizeMoves.length}.png`,
-      bytes: 4,
+      path: `assets/风险与收益_${organizeMoves.length}.${extension}`,
+      name: `风险与收益_${organizeMoves.length}.${extension}`,
       moved: true,
     }
   },
@@ -2024,14 +2048,16 @@ await act(async () => {
   organizeButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
   await new Promise((resolve) => setTimeout(resolve, 140))
 })
-assert.equal(organizeMoves.length, 2, 'only local images are moved')
-assert.deepEqual(organizeMoves.map((move) => move.sourcePath), ['images/one.png', 'assets/two.png'], 'local images are processed in appearance order')
-assert.deepEqual(organizeMoves.map((move) => move.fileName), ['风险与收益_1', '风险与收益_2'], 'ordered names start at one')
-assert.deepEqual(organizeMoves.map((move) => move.exactName), [true, true])
+assert.equal(organizeMoves.length, 3, 'local images and file links are moved, while remote and note links are skipped')
+assert.deepEqual(organizeMoves.map((move) => move.sourcePath), ['images/one.png', 'assets/two.png', 'files/data.zip'], 'local files are processed in appearance order')
+assert.deepEqual(organizeMoves.map((move) => move.fileName), ['风险与收益_1', '风险与收益_2', '风险与收益_3'], 'ordered names start at one')
+assert.deepEqual(organizeMoves.map((move) => move.exactName), [true, true, true])
 const organizedText = organizeView.state.doc.toString()
 assert.ok(organizedText.includes('![one](assets/风险与收益_1.png)'), 'the first image link is rewritten')
 assert.ok(organizedText.includes('![two](assets/风险与收益_2.png)'), 'the second image link is rewritten')
+assert.ok(organizedText.includes('[archive](assets/风险与收益_3.zip)'), 'a file link is rewritten too')
 assert.ok(organizedText.includes('https://example.com/x.png'), 'remote image links are left untouched')
+assert.ok(organizedText.includes('[note](other.md)'), 'links to other Markdown notes are left untouched')
 await act(async () => { organizeRoot.unmount() })
 organizeContainer.remove()
 
@@ -2299,7 +2325,7 @@ assert.equal(document.querySelectorAll('[id^="dmermaid-"], [id^="dsh-mermaid-"]'
 const host = await import(`${new URL('../index.js', import.meta.url).href}`)
 const calls = []
 const assetCalls = []
-const assetDeletes = []
+const assetMoves = []
 const routes = new Map()
 const hostBodies = {}
 const hostCtx = {
@@ -2324,12 +2350,9 @@ const hostCtx = {
       assetCalls.push({ target: target.targetKey, bytes, intent, policy })
       return { operation: 'create', version: 'v1' }
     },
-    async readBytes(target) {
-      return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
-    },
-    async deleteFile(target) {
-      assetDeletes.push(target.targetKey)
-      return { deleted: true }
+    async moveFile(source, destination, options, signal, policy) {
+      assetMoves.push({ source: source.targetKey, destination: destination.targetKey, options, policy })
+      return { sourceDeleted: true }
     },
   },
 }
@@ -2401,7 +2424,17 @@ const movedAsset = await postAsset({
 })
 assert.equal(movedAsset.status, 200)
 assert.match(movedAsset.body.path, /^assets\/风险与收益_1\.png$/u, 'source images receive the ordered name')
-assert.ok(assetDeletes.at(-1).endsWith('images/old.png'), 'the source image is removed after the move')
+assert.ok(assetMoves.at(-1).source.endsWith('images/old.png'), 'the source file is moved')
+const zippedAsset = await postAsset({
+  sessionId: 'sess-1',
+  documentPath: 'n/a.md',
+  sourcePath: 'files/archive.zip',
+  fileName: '风险与收益_2',
+  exactName: true,
+})
+assert.equal(zippedAsset.status, 200)
+assert.match(zippedAsset.body.path, /^assets\/风险与收益_2\.zip$/u, 'non-image files keep their extension')
+
 
 
 assert.equal((await postAsset({ sessionId: 'nope', documentPath: 'n/a.md', fileName: 'x.png', data: onePixelPng })).status, 404)

@@ -17,9 +17,10 @@
  *   400/500 on malformed input or an unexpected failure.
  *
  * Route: POST /api/markdown-editor.asset
- *   body: { sessionId, documentPath, fileName, data (base64) } or
- *         { sessionId, documentPath, fileName, sourcePath, exactName }
- *   200:  { ok: true, path: 'assets/<name>', name, bytes, moved }
+ *   body: { sessionId, documentPath, fileName, data (base64) } for a new image,
+ *         or { sessionId, documentPath, fileName, sourcePath, exactName } to
+ *         move any workspace file beside the document.
+ *   200:  { ok: true, path: 'assets/<name>', name, bytes?, moved }
  *   403:  { code: 'denied' }           document/assets outside the workspace
  *   404:  { code: 'missing' }          session not found
  *   413:  { code: 'too-large' }        above MAX_ASSET_BYTES or body cap
@@ -27,7 +28,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { dirname, extname, join } from 'node:path'
 
 /** Host capabilities this route needs. */
 export const inject = ['connection', 'fs', 'sandboxPolicy', 'sessions']
@@ -255,42 +256,59 @@ async function saveAsset(ctx, request) {
       return json(403, { code: 'denied', message: 'document is outside the workspace root' })
     }
     const documentDirectory = dirname(ctx.fs.processPath(documentTarget))
-    let bytes
-    let sourceTarget
+    const stem = assetStem(fileName)
+    const sandboxPolicy = ctx.sandboxPolicy.resolve({ session })
     if (hasSource) {
-      sourceTarget = await ctx.fs.resolve(sourcePath, { cwd: documentDirectory, signal })
+      if (exactName !== true) {
+        return json(400, { code: 'bad-request', message: 'source moves require exactName' })
+      }
+      const sourceTarget = await ctx.fs.resolve(sourcePath, { cwd: documentDirectory, signal })
       if (sourceTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, sourceTarget)) {
-        return json(403, { code: 'denied', message: 'source image is outside the workspace root' })
+        return json(403, { code: 'denied', message: 'source file is outside the workspace root' })
       }
-      bytes = Buffer.from(await ctx.fs.readBytes(sourceTarget, signal, MAX_ASSET_BYTES))
-    } else {
-      if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(data)) {
-        return json(400, { code: 'bad-request', message: 'data must be base64' })
+      const extension = extname(ctx.fs.processPath(sourceTarget)).toLowerCase().replace(/[^.a-z0-9]/gu, '').slice(0, 16)
+      const name = `${stem}${extension}`
+      const relativePath = `assets/${name}`
+      const assetTarget = await ctx.fs.resolve(join(documentDirectory, 'assets', name), { signal })
+      if (assetTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, assetTarget)) {
+        return json(403, { code: 'denied', message: 'asset is outside the workspace root' })
       }
-      bytes = Buffer.from(data, 'base64')
-      if (bytes.length === 0) {
-        return json(400, { code: 'bad-request', message: 'image is empty' })
+      if (assetTarget.targetKey === sourceTarget.targetKey) {
+        return json(200, { ok: true, path: relativePath, name, moved: false })
       }
-      if (bytes.length > MAX_ASSET_BYTES) {
-        return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
+      try {
+        const outcome = await ctx.fs.moveFile(sourceTarget, assetTarget, {
+          expectedDestination: { kind: 'createIfAbsent' },
+        }, signal, sandboxPolicy)
+        return json(200, { ok: true, path: relativePath, name, moved: outcome.sourceDeleted !== false })
+      } catch (error) {
+        const collision = typeof error === 'object' && error !== null
+          && (error.code === 'FS_ALREADY_EXISTS' || error.code === 'FS_NOT_OBSERVED')
+        if (collision) return json(409, { code: 'exists', message: 'asset name already exists' })
+        throw error
       }
+    }
+    if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(data)) {
+      return json(400, { code: 'bad-request', message: 'data must be base64' })
+    }
+    const bytes = Buffer.from(data, 'base64')
+    if (bytes.length === 0) {
+      return json(400, { code: 'bad-request', message: 'image is empty' })
+    }
+    if (bytes.length > MAX_ASSET_BYTES) {
+      return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
     }
     const extension = imageExtension(bytes)
     if (extension === undefined) {
       return json(415, { code: 'unsupported', message: 'supported images are PNG, JPEG, GIF, WebP and AVIF' })
     }
     const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 10)
-    const stem = assetStem(fileName)
     const name = exactName === true ? `${stem}.${extension}` : `${stem}-${digest}.${extension}`
     const relativePath = `assets/${name}`
     const assetTarget = await ctx.fs.resolve(join(documentDirectory, 'assets', name), { signal })
     if (assetTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, assetTarget)) {
       return json(403, { code: 'denied', message: 'asset is outside the workspace root' })
     }
-    if (hasSource && assetTarget.targetKey === sourceTarget.targetKey) {
-      return json(200, { ok: true, path: relativePath, name, bytes: bytes.length, moved: false })
-    }
-    const sandboxPolicy = ctx.sandboxPolicy.resolve({ session })
     try {
       await ctx.fs.writeBytes(assetTarget, bytes, { kind: 'createIfAbsent' }, signal, sandboxPolicy)
     } catch (error) {
@@ -301,16 +319,7 @@ async function saveAsset(ctx, request) {
       }
       if (!collision) throw error
     }
-    let moved = false
-    if (hasSource) {
-      try {
-        await ctx.fs.deleteFile(sourceTarget, undefined, signal, sandboxPolicy)
-        moved = true
-      } catch {
-        // The new asset is already published; keeping the old file is safer than failing the link update.
-      }
-    }
-    return json(200, { ok: true, path: relativePath, name, bytes: bytes.length, moved })
+    return json(200, { ok: true, path: relativePath, name, bytes: bytes.length, moved: false })
   } catch (error) {
     const failure = failureOf(error)
     return json(failure.status, { code: failure.code, message: failure.message })

@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-13
+
+### Added
+
+- Path organization now covers non-image local attachments such as SVG, ZIP, PDF and DOCX; every local file link is moved to the sibling `assets/` directory and renamed `<document>_<n>` in document order.
+- Local non-image links render as native DSH file cards showing the file name and extension; their contents are never loaded into the editor.
+- The Host asset route moves arbitrary workspace files with `moveFile`, preserving extensions and avoiding in-memory copies for large archives.
+
 ## [2.5.0] - 2026-12-13
 
 ### Changed

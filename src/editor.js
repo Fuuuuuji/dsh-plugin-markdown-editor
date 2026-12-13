@@ -463,7 +463,7 @@ function assetStemForDocument(path) {
  * @param {string} destination - Markdown destination.
  * @returns {string | undefined} the local path.
  */
-function localImagePath(destination) {
+function localFilePath(destination) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/iu.test(destination)) return undefined
   const clean = destination.replace(/[?#].*$/u, '')
   if (clean.length === 0) return undefined
@@ -476,13 +476,14 @@ function localImagePath(destination) {
 }
 
 /**
- * Collect Markdown image destinations in appearance order, skipping fenced
- * code and frontmatter.
+ * Collect local image and file destinations in appearance order. Fenced code
+ * and frontmatter are skipped; Markdown links to remote URLs or to other notes
+ * are not candidates.
  * @param {string} text - Markdown source.
  * @returns {Array<{ from: number, to: number, destination: string, alt: string }>} occurrences.
  */
-function collectDocumentImages(text) {
-  const images = []
+function collectDocumentFiles(text) {
+  const files = []
   let offset = 0
   let frontmatter = false
   let fenced = false
@@ -504,21 +505,29 @@ function collectDocumentImages(text) {
       continue
     }
     if (!fenced) {
-      const pattern = /!\[([^\]\n]*)\]\(([^)\s]+)\)/gu
+      const pattern = /(!?)\[([^\]\n]*)\]\(([^)\s]+)\)/gu
       let match
       while ((match = pattern.exec(line)) !== null) {
-        const destinationStart = match.index + match[0].indexOf(match[2])
-        images.push({
+        const image = match[1] === '!'
+        const destination = match[3]
+        const source = localFilePath(destination)
+        if (source === undefined) continue
+        if (!image) {
+          const extension = /\.([^./\\]+)$/u.exec(source)?.[1] ?? ''
+          if (extension.length === 0 || /^(?:md|markdown|mdown|mkd)$/iu.test(extension)) continue
+        }
+        const destinationStart = match.index + match[0].lastIndexOf(destination)
+        files.push({
           from: offset + destinationStart,
-          to: offset + destinationStart + match[2].length,
-          destination: match[2],
-          alt: match[1],
+          to: offset + destinationStart + destination.length,
+          destination,
+          alt: match[2],
         })
       }
     }
     offset += line.length + 1
   }
-  return images
+  return files
 }
 
 /* ------------------------------------------------------------------ */
@@ -750,6 +759,11 @@ const CSS_TEXT = `
 .mde-cm .mde-rule { color: var(--dsw-alias-border-l2); letter-spacing: 0.15em; }
 .mde-cm .mde-frontmatter { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-family: var(--mde-font-mono); font-size: 0.82em; line-height: 2.13; border-left: 3px solid var(--dsw-alias-border-l1); padding-left: 10px; }
 .mde-cm .mde-image img { max-width: 100%; border-radius: 6px; vertical-align: bottom; cursor: zoom-in; }
+.mde-file { display: inline-flex; align-items: center; gap: 8px; max-width: min(100%, 420px); margin: 2px 0; padding: 6px 10px 6px 7px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); vertical-align: middle; cursor: pointer; box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); }
+.mde-file:hover { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); }
+.mde-file:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 2px; }
+.mde-file-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 600 9px/1 var(--mde-font-ui); letter-spacing: .04em; }
+.mde-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.35; }
 /* Extended-syntax widgets render seamlessly in the document flow: no card
    chrome. Clicking one reveals its source (extra widgets dispatch the cursor). */
 .mde-cm .mde-extra { white-space: normal; cursor: text; }
@@ -4376,6 +4390,7 @@ function EditorSurface(props) {
     registerBuiltinExtras(latest.current.extras)
     const live = createLivePreview({
       resolveImage: (destination) => imageUrl(latest.current.absolutePath, destination),
+      resolveFile: (destination) => imageUrl(latest.current.absolutePath, destination),
       extras: latest.current.extras,
       // Document image widgets call these directly; table cell images go
       // through the renderer context below.
@@ -4596,7 +4611,10 @@ function EditorSurface(props) {
   useEffect(() => {
     const view = viewRef.current
     if (view === null || liveRef.current === null) return
-    liveRef.current.setEnv({ resolveImage: (destination) => imageUrl(absolutePath, destination) })
+    liveRef.current.setEnv({
+      resolveImage: (destination) => imageUrl(absolutePath, destination),
+      resolveFile: (destination) => imageUrl(absolutePath, destination),
+    })
     liveRef.current.refresh(view)
   }, [absolutePath])
 
@@ -5241,8 +5259,8 @@ export function EditorBody(props) {
       const replacements = []
       let sequence = 1
       let failed = 0
-      for (const image of collectDocumentImages(view.state.doc.toString())) {
-        const source = localImagePath(image.destination)
+      for (const occurrence of collectDocumentFiles(view.state.doc.toString())) {
+        const source = localFilePath(occurrence.destination)
         if (source === undefined) continue
         let result = moved.get(source)
         if (result === undefined) {
@@ -5264,8 +5282,8 @@ export function EditorBody(props) {
           moved.set(source, result)
           sequence += 1
         }
-        if (result.path !== image.destination) {
-          replacements.push({ from: image.from, to: image.to, insert: result.path })
+        if (result.path !== occurrence.destination) {
+          replacements.push({ from: occurrence.from, to: occurrence.to, insert: result.path })
         }
       }
       if (replacements.length > 0) {

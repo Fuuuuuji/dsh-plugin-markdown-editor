@@ -132,6 +132,84 @@ class ImageWidget extends WidgetType {
 }
 
 /**
+ * Read one local file-link destination into its display name and extension.
+ * Remote URLs, fragments, directories and other Markdown notes are not files.
+ * @param {string} destination - Markdown link destination.
+ * @returns {{ name: string, extension: string } | undefined} the file description.
+ */
+function localFileInfo(destination) {
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/iu.test(destination)) return undefined
+  let path
+  try {
+    path = decodeURIComponent(destination.replace(/[?#].*$/u, ''))
+  } catch {
+    return undefined
+  }
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  const dot = name.lastIndexOf('.')
+  if (dot <= 0) return undefined
+  const extension = name.slice(dot + 1).toLowerCase()
+  if (!/^[a-z0-9]{1,12}$/u.test(extension) || /^(?:md|markdown|mdown|mkd)$/u.test(extension)) return undefined
+  return { name, extension }
+}
+
+/**
+ * A DSH-native file card replacing one local file link. Contents are never
+ * rendered; the card shows the file name and extension and opens the file.
+ */
+class FileWidget extends WidgetType {
+  /**
+   * @param {string} href - resolved file URL.
+   * @param {string} name - basename.
+   * @param {string} extension - lower-case extension.
+   * @param {string} label - original link label, used as a tooltip.
+   */
+  constructor(href, name, extension, label) {
+    super()
+    this.href = href
+    this.name = name
+    this.extension = extension
+    this.label = label
+  }
+
+  /** @param {FileWidget} other - another card. @returns {boolean} whether both cards match. */
+  eq(other) {
+    return other.href === this.href && other.name === this.name
+      && other.extension === this.extension && other.label === this.label
+  }
+
+  /** @returns {HTMLElement} the file card. */
+  toDOM() {
+    const wrap = document.createElement('span')
+    wrap.className = 'mde-file'
+    wrap.title = this.label.length > 0 ? `${this.label} · ${this.name}` : this.name
+    wrap.setAttribute('role', 'link')
+    wrap.tabIndex = 0
+    const icon = document.createElement('span')
+    icon.className = 'mde-file-icon'
+    icon.textContent = (this.extension || 'file').slice(0, 4).toUpperCase()
+    const name = document.createElement('span')
+    name.className = 'mde-file-name'
+    name.textContent = this.name
+    wrap.append(icon, name)
+    const open = (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (this.href.length > 0) globalThis.open?.(this.href, '_blank', 'noopener,noreferrer')
+    }
+    wrap.addEventListener('mousedown', (event) => { event.preventDefault() })
+    wrap.addEventListener('click', open)
+    wrap.addEventListener('keydown', (event) => { if (event.key === 'Enter') open(event) })
+    return wrap
+  }
+
+  /** @returns {boolean} let clicks through to the card itself. */
+  ignoreEvent() {
+    return true
+  }
+}
+
+/**
  * Tiny spacer replacing a blank line between two list items, so a "loose list"
  * in the source reads as comfortable item spacing instead of a full empty line.
  */
@@ -559,7 +637,7 @@ function selectionTouches(selection, from, to) {
  * come from a StateField (the view rejects block decorations from plugins).
  * @param {import('@codemirror/state').EditorState} state - editor state.
  * @param {boolean} focused - whether the editor currently owns focus.
- * @param {{ resolveImage: (destination: string) => string | undefined, extras?: object, getRenderContext?: () => object }} env - rendering environment.
+ * @param {{ resolveImage: (destination: string) => string | undefined, resolveFile?: (destination: string) => string | undefined, extras?: object, getRenderContext?: () => object }} env - rendering environment.
  * @returns {{ inline: import('@codemirror/state').Range<Decoration>[], block: import('@codemirror/state').Range<Decoration>[] }} ranges by kind.
  */
 export function scanDocument(state, focused, env) {
@@ -793,6 +871,21 @@ export function scanDocument(state, focused, env) {
           // link (underline + tooltip) without showing the URL inline.
           const urlNode = node.node.getChild('URL')
           const href = urlNode === null ? '' : doc.sliceString(urlNode.from, urlNode.to)
+          const file = localFileInfo(href)
+          if (file !== undefined && typeof env.resolveFile === 'function') {
+            const target = env.resolveFile(href)
+            if (target !== undefined) {
+              const marks = []
+              for (let child = node.node.firstChild; child !== null; child = child.nextSibling) {
+                if (child.name === 'LinkMark') marks.push(child)
+              }
+              const label = marks.length >= 2 ? doc.sliceString(marks[0].to, marks[1].from) : file.name
+              ranges.push(Decoration.replace({
+                widget: new FileWidget(target, file.name, file.extension, label),
+              }).range(node.from, node.to))
+              return
+            }
+          }
           ranges.push(Decoration.mark({
             class: 'mde-link',
             ...(href.length === 0 ? {} : { attributes: { title: href, 'data-href': href } }),
@@ -806,6 +899,17 @@ export function scanDocument(state, focused, env) {
           const destination = urlNode === null ? '' : doc.sliceString(urlNode.from, urlNode.to)
           const source = destination.length === 0 ? undefined : env.resolveImage(destination)
           if (source === undefined) return
+          const file = localFileInfo(destination)
+          if (file !== undefined && typeof env.resolveFile === 'function'
+            && !/^(?:png|jpe?g|gif|webp|avif|svg|bmp|ico)$/u.test(file.extension)) {
+            const target = env.resolveFile(destination)
+            if (target !== undefined) {
+              ranges.push(Decoration.replace({
+                widget: new FileWidget(target, file.name, file.extension, destination),
+              }).range(node.from, node.to))
+              return
+            }
+          }
           const marks = []
           for (let child = node.node.firstChild; child !== null; child = child.nextSibling) {
             if (child.name === 'LinkMark') marks.push(child)
@@ -1171,7 +1275,7 @@ const focusField = StateField.define({
 
 /**
  * Build the live-preview extension and its mutable rendering environment.
- * @param {{ resolveImage: (destination: string) => string | undefined }} env - initial environment.
+ * @param {{ resolveImage: (destination: string) => string | undefined, resolveFile?: (destination: string) => string | undefined }} env - initial environment.
  * @returns {{ extension: import('@codemirror/state').Extension, setEnv: (next: object) => void, refresh: (view: EditorView) => void }} the extension and its controls.
  */
 export function createLivePreview(env) {
