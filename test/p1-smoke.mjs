@@ -109,6 +109,14 @@ const menuScope = {
     register(contribution) { menuContributions.push(contribution); return () => {} },
   },
 }
+const slotRegistrations = []
+const slotsScope = {
+  effect(fn) { const disposer = fn(); return disposer },
+  slots: {
+    inject(_key, callback) { callback(); return () => {} },
+    register(definition, component) { slotRegistrations.push({ definition, component }); return () => {} },
+  },
+}
 const injections = []
 const providedServices = {}
 const ctx = {
@@ -125,6 +133,7 @@ const ctx = {
     injections.push(names)
     if (names.length === 1 && names[0] === 'contextMenus') callback(menuScope)
     else if (names.length === 1 && names[0] === 'documentPreviews') callback(scope)
+    else if (names.length === 1 && names[0] === 'slots') callback(slotsScope)
     else assert.fail(`unexpected inject: ${names.join(',')}`)
   },
   remote: {
@@ -158,7 +167,7 @@ assert.ok(standaloneRegistry.registered.has(codeDefinition.id))
 restoreRenderers()
 assert.ok(standaloneRegistry.registered.has(nativeMarkdownDefinition.id), 'native renderers are restored on plugin dispose')
 
-assert.equal(injections.length, 2, 'both inject calls ran')
+assert.equal(injections.length, 3, 'context-menu, document-preview and slot injects ran')
 assert.equal(menuContributions.length, 1, 'table context menu contribution registered')
 assert.equal(menuContributions[0].target, mainExports.__internals.TABLE_MENU_KIND)
 assert.equal(typeof mainExports.__internals.menuBridge.open, 'function', 'menu bridge open installed')
@@ -1207,7 +1216,8 @@ cellBarRoot.render(React.createElement(internals.SelectionToolbar, {
 }))
 await new Promise((resolve) => setTimeout(resolve, 20))
 assert.equal(cellBarHost.querySelector('.mde-format-blocktype'), null, 'cell format bar hides block types')
-assert.equal(cellBarHost.querySelectorAll('.mde-format-btn').length, 8, 'cell format bar keeps eight inline controls')
+assert.equal(cellBarHost.querySelectorAll('.mde-format-btn').length, 9, 'cell format bar keeps inline and quote controls')
+assert.ok(cellBarHost.querySelector('[data-action="quote-to-chat"]') !== null, 'cell format bar exposes the conversation quote action')
 assert.equal(cellBarHost.querySelectorAll('.mde-format-row').length, 1, 'cell format bar keeps one inline row')
 cellBarRoot.unmount()
 cellBarHost.remove()

@@ -3563,7 +3563,7 @@ function SelectionToolbar(props) {
     button('math', '行内公式', 'math'),
     button('link', '链接 ⌘K', 'link'),
     button('highlight', '高亮', 'highlight'),
-    showBlockType ? button('chatQuote', '引用到对话', 'quote-to-chat') : null,
+    button('chatQuote', '引用到对话', 'quote-to-chat'),
     showBlockType ? button('footnote', '插入脚注', 'footnote') : null))
 }
 
@@ -4119,7 +4119,7 @@ function parseClipboardMatrix(text) {
  * @returns {import('react').ReactNode} the floating editor.
  */
 function TableCellEditorOverlay(props) {
-  const { editor, onFinish, onCancel, onValueChange, onRectRefresh } = props
+  const { editor, onFinish, onCancel, onValueChange, onRectRefresh, onQuote } = props
   const [value, setValue] = useState(editor.value)
   const [bar, setBar] = useState(null)
   const inputRef = useRef(null)
@@ -4191,8 +4191,16 @@ function TableCellEditorOverlay(props) {
 
   /** Toggle one format around the textarea selection (the same rule as the document). */
   const applyCellAction = (actionId) => {
-    const pair = MARKER_PAIRS[actionId]
     const input = inputRef.current
+    if (actionId === 'quote-to-chat') {
+      if (input === null) return
+      const start = input.selectionStart ?? 0
+      const end = input.selectionEnd ?? start
+      const text = value.slice(start, end)
+      if (text.trim().length > 0) onQuote?.(text)
+      return
+    }
+    const pair = MARKER_PAIRS[actionId]
     if (pair === undefined || input === null) return
     const start = input.selectionStart ?? 0
     const end = input.selectionEnd ?? start
@@ -4940,6 +4948,7 @@ function EditorSurface(props) {
         onCancel: closeCellEditor,
         onValueChange: (value) => { cellValueRef.current = value },
         onRectRefresh: refreshCellRect,
+        onQuote: (text) => latest.current.onQuote?.(text),
       })
       : selectionBar !== null
         ? h(SelectionToolbar, { bar: selectionBar, onAction: applySelectionAction })

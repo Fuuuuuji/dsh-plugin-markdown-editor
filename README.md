@@ -36,7 +36,7 @@ English | [简体中文](README.zh-CN.md)
 
 - **WYSIWYG editing.** Headings, lists, tasks, quotes, bold, italic, underline, strikethrough, inline code, highlight, links, math and footnotes edit directly in the typeset view.
 - **Floating format bar.** Select text or place the cursor inside a format, heading or link: its source markers appear and the matching toolbar actions are active.
-- **Quote to conversation.** Select text and use the quote action in the floating toolbar to insert it into the session composer as a native quote.
+- **Quote to conversation.** Select text in the document or in a table cell and use the quote action in the floating toolbar to insert it into the session composer as a native quote.
 - **Editable tables.** Edit cells, open row/column menus, change alignment, and drag rows or columns to reorder. A colored grid line marks the drop position.
 - **Path organization.** Use **路径整理** in the editor header to move the document's local images and attachments (SVG, ZIP, PDF, DOCX, etc.) into the sibling `assets/` directory, rename them `<document>_<n>` in appearance order, and rewrite their links. Files and directories in `assets/` that no Markdown note in the same directory references are removed first; remote links are left untouched, and outside-workspace files ask for permission.
 - **Insert files.** Use **插入文件** or paste/drop an image or attachment; it is saved as `<document>_<n>.<ext>` under `assets/`. Non-previewable files render as native file cards, and clicking one uses the DSH desktop opener (with a browser fallback). SVG clipboard markup is preserved when the clipboard provides it.

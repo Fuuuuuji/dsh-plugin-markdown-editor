@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-plugin-markdown-editor",
-  "version": "2.10.0",
+  "version": "2.10.1",
   "private": true,
   "type": "module",
   "description": "Native WYSIWYG Markdown editor for DeepSeek Harness: edit, format and preview notes beside the conversation, with autosave and conflict protection.",

@@ -19,6 +19,27 @@ export const NS = 'markdownEditor'
 /** Package-local editor chunk, loaded through the module loader's chunk protocol. */
 const EDITOR_CHUNK = './client.editor.js'
 
+/** Native composer InputActions captured from the mounted conversation dock, by Session id. */
+const quoteActionsBySession = new Map()
+
+/**
+ * Keep each mounted Session's composer action face where the lazy editor chunk
+ * can reach it through the runtime bridge.
+ * @param {object} props - dock slot props carrying the Session identity and actions.
+ * @returns {null} no rendered content.
+ */
+function QuoteActionsBridge(props) {
+  const { sessionId, inputActions } = props
+  useEffect(() => {
+    if (typeof sessionId !== 'string' || inputActions === undefined) return undefined
+    quoteActionsBySession.set(sessionId, inputActions)
+    return () => {
+      if (quoteActionsBySession.get(sessionId) === inputActions) quoteActionsBySession.delete(sessionId)
+    }
+  }, [sessionId, inputActions])
+  return null
+}
+
 /** Target kind of the Markdown table context menu (declaration-free at runtime). */
 export const TABLE_MENU_KIND = 'md-table'
 
@@ -409,13 +430,20 @@ export function installViewerMenuFallback() {
 export function apply(ctx) {
   ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'markdown-editor: dictionaries')
   const t = ctx.locale.bind(NS)
-  const runtime = createRuntime(ctx)
+  const runtime = createRuntime(ctx, { quoteActions: quoteActionsBySession })
   // Extended-syntax renderers live in a registry owned by this plugin and
   // provided as `ctx.markdownExtras`, so other plugins can override any of them.
   const extras = createExtraRegistry()
   const disposeExtras = ctx.reflect.provide('markdownExtras', extras)
   ctx.effect(() => disposeExtras, 'markdown-editor: extras service')
   ctx.effect(() => installViewerMenuFallback(), 'markdown-editor: viewer menu filter')
+  ctx.inject(['slots'], (scope) => {
+    scope.effect(() => scope.slots.inject('conversation.input.dock', () => scope.slots.register({
+      name: 'conversation.input.dock',
+      id: 'markdown-editor.quote-bridge',
+      order: 1000,
+    }, (props) => h(QuoteActionsBridge, props))), 'markdown-editor: quote action bridge')
+  })
   void ensureShortcutTakeover(ctx)
 
   // Native context menu for tables: registered on the client context so the

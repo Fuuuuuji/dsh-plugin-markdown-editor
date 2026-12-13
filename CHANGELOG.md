@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.10.1] - 2026-12-13
+
+### Fixed
+
+- Quote-to-conversation now resolves the native composer actions through a hidden `conversation.input.dock` bridge. It no longer depends only on the client Session-scope lookup that could fail after the pane remount.
+- Table cell selections now expose the same 引用到对话 action; it quotes the selected cell text and commits the cell edit normally.
+
 ## [2.10.0] - 2026-12-13
 
 ### Added

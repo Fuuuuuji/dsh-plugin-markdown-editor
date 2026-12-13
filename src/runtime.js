@@ -140,9 +140,11 @@ async function postDelete(body) {
 /**
  * Build the runtime object handed to the lazily loaded editor body.
  * @param {import('@deepseek-ai/cordis').Context} ctx - client plugin context.
+ * @param {object} options - optional bridges supplied by the main bundle.
+ * @param {Map<string, object>} [options.quoteActions] - native InputActions by Session id.
  * @returns {object} the runtime.
  */
-export function createRuntime(ctx) {
+export function createRuntime(ctx, options = {}) {
   return {
     /**
      * Read one file's exact bytes.
@@ -206,6 +208,10 @@ export function createRuntime(ctx) {
      */
     insertQuote: (sessionId, text) => {
       try {
+        const bridgeActions = options.quoteActions?.get?.(sessionId)
+        if (bridgeActions !== undefined && typeof bridgeActions.insertQuote === 'function') {
+          return bridgeActions.insertQuote(text) === true
+        }
         const sessions = ctx.sessions ?? ctx.get?.('sessions')
         const scope = sessions?.scope?.(sessionId)
         const conversation = scope?.get?.('conversation')
