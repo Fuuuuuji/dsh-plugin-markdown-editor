@@ -1020,12 +1020,14 @@ imageView.destroy()
 
 // Local file links render as native file cards instead of raw URLs.
 const fileEditCalls = []
+const fileOpenCalls = []
 const fileLive = internals.createLivePreview({
   resolveImage: (destination) => `api/file?path=${destination}`,
   resolveFile: (destination) => `api/file?path=${destination}`,
   extras: mainExports.__internals.createExtraRegistry(),
   getRenderContext: () => ({ theme: 'default' }),
   onFileEdit: (payload) => fileEditCalls.push(payload),
+  onFileOpen: (href, destination) => fileOpenCalls.push({ href, destination }),
 })
 const fileHost = document.createElement('div')
 document.body.appendChild(fileHost)
@@ -1040,6 +1042,12 @@ await new Promise((resolve) => setTimeout(resolve, 30))
 const fileCards = fileView.contentDOM.querySelectorAll('.mde-file')
 assert.equal(fileCards.length, 2, 'file links and non-image image syntax render as file cards')
 assert.ok(fileCards[0].textContent.includes('data.zip'), 'the file card shows the basename')
+assert.ok(fileCards[0].querySelector('.mde-file-icon svg') !== null, 'the file card shows a native-style file icon')
+fileCards[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+await new Promise((resolve) => setTimeout(resolve, 340))
+assert.equal(fileOpenCalls.length, 1, 'single click opens through the file-open callback')
+assert.equal(fileOpenCalls[0].destination, 'files/archive.zip')
+
 assert.ok(fileCards[0].textContent.includes('ZIP'), 'the file card shows the extension badge')
 assert.ok(!fileView.contentDOM.textContent.includes('other.md'), 'note links still render as links, not file cards')
 fileCards[0].dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 }))
@@ -2020,6 +2028,19 @@ assert.equal(pasteUploads[0].documentPath, 'notes/paste.md')
 assert.equal(pasteUploads[0].fileName, 'paste_1.png', 'new assets use the document sequence and keep the suffix')
 assert.ok(pasteUploads[0].data.length > 0, 'the image bytes are base64 encoded')
 assert.ok(pasteView.state.doc.toString().includes('![pasted](assets/paste_1.png)'), 'the pasted image inserts the ordered asset link')
+const svgPaste = new window.Event('paste', { bubbles: true, cancelable: true })
+Object.defineProperty(svgPaste, 'clipboardData', {
+  value: {
+    files: [],
+    items: [],
+    getData: (type) => type === 'image/svg+xml' ? '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>' : '',
+  },
+})
+pasteContainer.querySelector('.cm-content').dispatchEvent(svgPaste)
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
+assert.equal(pasteUploads.length, 2, 'SVG clipboard markup is uploaded as an image')
+assert.match(pasteUploads[1].fileName, /\.svg$/u, 'the SVG keeps its extension')
+assert.ok(pasteView.state.doc.toString().includes('.svg)'), 'the pasted SVG inserts an image link')
 await act(async () => { pasteRoot.unmount() })
 pasteContainer.remove()
 
@@ -2391,12 +2412,17 @@ const host = await import(`${new URL('../index.js', import.meta.url).href}`)
 const calls = []
 const assetCalls = []
 const assetMoves = []
+const openedFiles = []
 const routes = new Map()
 const hostBodies = {}
 const hostCtx = {
   effect(fn) { return fn() },
   connection: { fetch: { register(value) { routes.set(value.path, value); return async () => {} } } },
   sessions: { get(id) { return id === 'sess-1' ? { header: { cwd: '/tmp/ws' } } : undefined } },
+  get(name) {
+    if (name !== 'desktopFiles') return undefined
+    return { canOpen: () => true, open: async (request) => { openedFiles.push(request) } }
+  },
   sandboxPolicy: { workspaceRoot: '/tmp/ws', resolve() { return { mode: 'workspace-write', workspaceRoot: '/tmp/ws' } } },
   fs: {
     async resolve(path) { return { targetKey: path, displayPath: path } },
@@ -2424,10 +2450,12 @@ const hostCtx = {
 host.apply(hostCtx)
 const route = routes.get('/api/markdown-editor.save')
 const assetRoute = routes.get('/api/markdown-editor.asset')
+const openRoute = routes.get('/api/markdown-editor.open')
 assert.equal(route.path, '/api/markdown-editor.save')
 assert.deepEqual(route.methods, ['POST'])
 assert.equal(assetRoute.path, '/api/markdown-editor.asset')
 assert.deepEqual(assetRoute.methods, ['POST'])
+assert.equal(openRoute.path, '/api/markdown-editor.open')
 const post = async (body) => {
   const response = await route.fetch(new Request('http://127.0.0.1:64546/api/markdown-editor.save', {
     method: 'POST',
@@ -2438,6 +2466,14 @@ const post = async (body) => {
 }
 const postAsset = async (body) => {
   const response = await assetRoute.fetch(new Request('http://127.0.0.1:64546/api/markdown-editor.asset', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }))
+  return { status: response.status, body: await response.json() }
+}
+const postOpen = async (body) => {
+  const response = await openRoute.fetch(new Request('http://127.0.0.1:64546/api/markdown-editor.open', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -2517,6 +2553,11 @@ assert.equal((await postAsset({
 })).status, 200, 'an explicit outside-source grant moves the file')
 hostBodies.outside = false
 
+const opened = await postOpen({ sessionId: 'sess-1', documentPath: 'n/a.md', sourcePath: 'assets/archive.zip' })
+assert.equal(opened.status, 200)
+assert.equal(openedFiles.at(-1).action, 'open')
+assert.ok(openedFiles.at(-1).path.endsWith('assets/archive.zip'))
+
 
 
 
@@ -2532,6 +2573,17 @@ const uploadedZip = await postAsset({
 assert.equal(uploadedZip.status, 200)
 assert.equal(uploadedZip.body.path, 'assets/archive.zip', 'new non-image files keep their extension')
 assert.equal(uploadedZip.body.image, false)
+const svgUpload = await postAsset({
+  sessionId: 'sess-1',
+  documentPath: 'n/a.md',
+  fileName: 'diagram.svg',
+  exactName: true,
+  data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>').toString('base64'),
+})
+assert.equal(svgUpload.status, 200)
+assert.equal(svgUpload.body.path, 'assets/diagram.svg', 'SVG markup keeps its SVG extension')
+assert.equal(svgUpload.body.image, true)
+
 
 
 /* ---------------- block-widget measurement CSS invariant ---------------- */

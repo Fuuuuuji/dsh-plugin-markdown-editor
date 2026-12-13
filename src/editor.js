@@ -397,6 +397,24 @@ function filesOf(transfer) {
   }
   return files
 }
+/**
+ * Read SVG markup directly from the clipboard. Browsers that rasterize a copied
+ * SVG file often expose only a PNG preview; copying SVG source text still
+ * preserves the vector document through this path.
+ * @param {DataTransfer | null | undefined} transfer - the clipboard transfer.
+ * @returns {string | undefined} SVG source markup.
+ */
+function svgMarkupOf(transfer) {
+  if (transfer === null || transfer === undefined) return undefined
+  for (const type of ['image/svg+xml', 'text/plain', 'text/html']) {
+    let value = ''
+    try { value = transfer.getData(type) } catch { continue }
+    if (typeof value !== 'string' || !/<svg[\s>]/iu.test(value)) continue
+    return value
+  }
+  return undefined
+}
+
 
 /**
  * Encode one byte array as base64 for the asset route.
@@ -840,8 +858,9 @@ const CSS_TEXT = `
 .mde-file { display: inline-flex; align-items: center; gap: 8px; max-width: min(100%, 420px); margin: 2px 0; padding: 6px 10px 6px 7px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); vertical-align: middle; cursor: pointer; box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); }
 .mde-file:hover { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); }
 .mde-file:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 2px; }
-.mde-file-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 600 9px/1 var(--mde-font-ui); letter-spacing: .04em; }
+.mde-file-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
 .mde-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.35; }
+.mde-file-ext { flex: 0 0 auto; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font: 500 10px/1 var(--mde-font-ui); letter-spacing: .04em; }
 /* Extended-syntax widgets render seamlessly in the document flow: no card
    chrome. Clicking one reveals its source (extra widgets dispatch the cursor). */
 .mde-cm .mde-extra { white-space: normal; cursor: text; }
@@ -4180,7 +4199,7 @@ function TableCellEditorOverlay(props) {
  * @returns {import('react').ReactNode} the host element.
  */
 function EditorSurface(props) {
-  const { initialText, wrap, replaceToken, externalTextRef, onChange, onSave, absolutePath, openUrl, onViewReady, extras, loadChunk, menuBridge, documentKey, onImportFiles } = props
+  const { initialText, wrap, replaceToken, externalTextRef, onChange, onSave, absolutePath, openUrl, onViewReady, extras, loadChunk, menuBridge, documentKey, onImportFiles, onFileOpen } = props
   const hostRef = useRef(null)
   const viewRef = useRef(null)
   const liveRef = useRef(null)
@@ -4480,8 +4499,8 @@ function EditorSurface(props) {
     }, { x: payload.x, y: payload.y })
   }, [closeCellEditor])
 
-  const latest = useRef({ onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } })
-  latest.current = { onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } }
+  const latest = useRef({ onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFileOpen, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } })
+  latest.current = { onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFileOpen, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } }
 
   // Route menu actions back into this surface's CodeMirror view. The map holds
   // every open tab, so the shared menu bridge can dispatch to the right one.
@@ -4512,6 +4531,7 @@ function EditorSurface(props) {
       onImageOpen: (payload) => latest.current.onImageOpen?.(payload),
       onImageEdit: (payload) => latest.current.onImageEdit?.(payload),
       onFileEdit: (payload) => latest.current.onFileEdit?.(payload),
+      onFileOpen: (href, destination) => { void latest.current.onFileOpen?.(href, destination) },
       onFootnoteOpen: (payload) => latest.current.onFootnoteOpen?.(payload),
       onFootnoteClose: () => latest.current.onFootnoteClose?.(),
       onFootnoteEdit: (payload) => latest.current.onFootnoteEdit?.(payload),
@@ -4619,8 +4639,20 @@ function EditorSurface(props) {
               return false
             },
             paste: (event, view) => {
+              if (typeof latest.current.onImportFiles !== 'function') return false
               const files = filesOf(event.clipboardData)
-              if (files.length === 0 || typeof latest.current.onImportFiles !== 'function') return false
+              const svgMarkup = svgMarkupOf(event.clipboardData)
+              const svg = svgMarkup !== undefined
+                && (files.length === 0 || files.every((file) => file.type === 'image/png'))
+                ? svgMarkup
+                : undefined
+              if (svg !== undefined) {
+                event.preventDefault()
+                const file = new File([svg], 'image.svg', { type: 'image/svg+xml' })
+                void latest.current.onImportFiles([file], view, view.state.selection.main.from)
+                return true
+              }
+              if (files.length === 0) return false
               event.preventDefault()
               void latest.current.onImportFiles(files, view, view.state.selection.main.from)
               return true
@@ -5407,7 +5439,7 @@ export function EditorBody(props) {
         if (source === undefined) continue
         let result = moved.get(source)
         if (result === undefined) {
-          for (let attempt = 0; attempt < 8; attempt += 1) {
+          for (let attempt = 0; attempt < 64; attempt += 1) {
             result = await runtime.moveAsset({
               sessionId: current.sessionId,
               documentPath: current.path,
@@ -5566,6 +5598,32 @@ export function EditorBody(props) {
     if (/^[a-z][a-z\d+.-]*:/iu.test(href)) window.open(href, '_blank', 'noopener,noreferrer')
   }, [tab])
 
+  /**
+   * Open one local attachment through the Host's native desktop opener, with
+   * the browser file route as a fallback.
+   * @param {string} href - resolved api/file URL.
+   * @param {string} destination - authored Markdown destination.
+   * @returns {Promise<void>} completion.
+   */
+  const openFileLink = useCallback(async (href, destination) => {
+    const current = targetRef.current
+    if (current !== undefined && typeof runtime.openFilePath === 'function') {
+      try {
+        const result = await runtime.openFilePath({
+          sessionId: current.sessionId,
+          documentPath: current.path,
+          sourcePath: destination,
+        })
+        if (result.ok) return
+      } catch {
+        // Fall back to the browser file route.
+      }
+    }
+    if (typeof href === 'string' && href.length > 0) {
+      window.open(href, '_blank', 'noopener,noreferrer')
+    }
+  }, [runtime])
+
   const status = useMemo(() => {
     if (state.saving) return { text: t('status.saving'), tone: 'idle' }
     if (state.conflict) {
@@ -5662,6 +5720,7 @@ export function EditorBody(props) {
         menuBridge,
         documentKey: tab.id,
         onImportFiles: importFiles,
+        onFileOpen: openFileLink,
         onViewReady: (view) => { cmViewRef.current = view; onEditorView?.(view) },
       }))
 }

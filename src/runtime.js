@@ -10,6 +10,8 @@
 export const SAVE_ROUTE = 'api/markdown-editor.save'
 /** Authenticated Host route for a pasted/dropped image beside the document. */
 export const ASSET_ROUTE = 'api/markdown-editor.asset'
+/** Authenticated Host route for native opening of a local attachment. */
+export const OPEN_ROUTE = 'api/markdown-editor.open'
 
 /**
  * Unwrap one Client Remote result into its value or a thrown failure.
@@ -82,6 +84,31 @@ async function postAsset(body) {
 }
 
 /**
+ * Ask the Host to open one local attachment through its native desktop opener.
+ * @param {object} body - request body.
+ * @returns {Promise<{ ok: true } | { ok: false, status: number, code?: string, message?: string }>} the outcome.
+ */
+async function postOpen(body) {
+  try {
+    const response = await fetch(OPEN_ROUTE, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const result = await response.json().catch(() => ({}))
+    if (response.ok && result.ok === true) return { ok: true }
+    return {
+      ok: false,
+      status: response.status,
+      code: typeof result.code === 'string' ? result.code : undefined,
+      message: typeof result.message === 'string' ? result.message : undefined,
+    }
+  } catch {
+    return { ok: false, status: 0, code: 'offline' }
+  }
+}
+
+/**
  * Build the runtime object handed to the lazily loaded editor body.
  * @param {import('@deepseek-ai/cordis').Context} ctx - client plugin context.
  * @returns {object} the runtime.
@@ -136,6 +163,12 @@ export function createRuntime(ctx) {
      * @returns {Promise<object>} the outcome.
      */
     moveAsset: (request) => postAsset(request),
+    /**
+     * Open one local attachment with the Host's native desktop opener.
+     * @param {object} request - `{ sessionId, documentPath, sourcePath }`.
+     * @returns {Promise<object>} the outcome.
+     */
+    openFilePath: (request) => postOpen(request),
     /**
      * Create one new file (conflict backups and copies).
      * @param {object} request - `{ sessionId, path, text }`.

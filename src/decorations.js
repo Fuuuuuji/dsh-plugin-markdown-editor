@@ -208,12 +208,19 @@ class FileWidget extends WidgetType {
     wrap.tabIndex = 0
     const icon = document.createElement('span')
     icon.className = 'mde-file-icon'
-    icon.textContent = (this.extension || 'file').slice(0, 4).toUpperCase()
+    icon.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5"/></svg>'
     const name = document.createElement('span')
     name.className = 'mde-file-name'
     name.textContent = this.name
-    wrap.append(icon, name)
+    const extension = document.createElement('span')
+    extension.className = 'mde-file-ext'
+    extension.textContent = (this.extension || 'file').slice(0, 5).toUpperCase()
+    wrap.append(icon, name, extension)
     const open = () => {
+      if (typeof this.env?.onFileOpen === 'function') {
+        this.env.onFileOpen(this.href, this.destination)
+        return
+      }
       if (this.href.length > 0) globalThis.open?.(this.href, '_blank', 'noopener,noreferrer')
     }
     const onClick = (event) => {

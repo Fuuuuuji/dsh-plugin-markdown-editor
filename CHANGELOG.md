@@ -2,6 +2,20 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.8.0] - 2026-12-13
+
+### Added
+
+- Header **插入文件** accepts arbitrary attachments, not just images; new files use ordered `<document>_<n>.<ext>` names.
+- Native DSH file cards now show a document icon plus extension; clicking opens through the Host `desktopFiles` native opener with a browser fallback.
+- SVG clipboard markup is uploaded and kept as SVG when the clipboard provides the vector source.
+- The Host asset route accepts arbitrary attachment data and preserves the original extension.
+
+### Fixed
+
+- Newly pasted SVG source no longer falls back to a rasterized PNG when the clipboard exposes SVG markup.
+- Path organization asks once for outside-workspace permission and then retries with that grant.
+
 ## [2.7.0] - 2026-12-13
 
 ### Added

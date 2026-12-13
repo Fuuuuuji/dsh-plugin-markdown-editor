@@ -25,6 +25,11 @@
  *   404:  { code: 'missing' }          session not found
  *   413:  { code: 'too-large' }        above MAX_ASSET_BYTES or body cap
  *   415:  { code: 'unsupported' }      bytes are not a supported image
+ *
+ * Route: POST /api/markdown-editor.open
+ *   body: { sessionId, documentPath, sourcePath }
+ *   200:  { ok: true }                 handed to the Host desktop's default app
+ *   503:  { code: 'unavailable' }      deployment cannot open native paths
  */
 
 import { createHash } from 'node:crypto'
@@ -37,6 +42,8 @@ export const inject = ['connection', 'fs', 'sandboxPolicy', 'sessions']
 const SAVE_PATH = '/api/markdown-editor.save'
 /** Authenticated exact route for one image asset beside a document. */
 const ASSET_PATH = '/api/markdown-editor.asset'
+/** Authenticated exact route for opening one local attachment on the Host desktop. */
+const OPEN_PATH = '/api/markdown-editor.open'
 
 /** Largest UTF-8 document this route will publish. */
 const MAX_TEXT_BYTES = 4 * 1024 * 1024
@@ -67,6 +74,12 @@ export function apply(ctx) {
     requestBody: 'buffered',
     fetch: (request) => saveAsset(ctx, request),
   }), 'markdown-editor: asset route')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: OPEN_PATH,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: (request) => openLinkedFile(ctx, request),
+  }), 'markdown-editor: open route')
 }
 
 /**
@@ -343,6 +356,60 @@ async function saveAsset(ctx, request) {
       moved: false,
       image: imageExtensionValue !== undefined,
     })
+  } catch (error) {
+    const failure = failureOf(error)
+    return json(failure.status, { code: failure.code, message: failure.message })
+  }
+}
+
+/**
+ * Open one local attachment through the Host desktop's verified native-open
+ * service. The browser gets an acknowledgement only after the native handoff.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host plugin context.
+ * @param {Request} request - authenticated exact-route request.
+ * @returns {Promise<Response>} the open outcome.
+ */
+async function openLinkedFile(ctx, request) {
+  let body
+  try {
+    body = await request.json()
+  } catch {
+    return json(400, { code: 'bad-request', message: 'expected a JSON body' })
+  }
+  if (typeof body !== 'object' || body === null) {
+    return json(400, { code: 'bad-request', message: 'expected a JSON object' })
+  }
+  const { sessionId, documentPath, sourcePath } = body
+  if (typeof sessionId !== 'string' || sessionId.length === 0
+    || typeof documentPath !== 'string' || documentPath.length === 0
+    || typeof sourcePath !== 'string' || sourcePath.length === 0) {
+    return json(400, { code: 'bad-request', message: 'sessionId, documentPath, and sourcePath are required' })
+  }
+  const session = ctx.sessions.get(sessionId)
+  if (session === undefined) {
+    return json(404, { code: 'missing', message: 'session not found' })
+  }
+  const signal = request.signal
+  const cwd = session.header.cwd ?? ctx.sandboxPolicy.workspaceRoot
+  try {
+    const root = await ctx.fs.resolve(cwd, { signal })
+    const documentTarget = await ctx.fs.resolve(documentPath, { cwd, signal })
+    if (documentTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, documentTarget)) {
+      return json(403, { code: 'denied', message: 'document is outside the workspace root' })
+    }
+    const sourceTarget = await ctx.fs.resolve(sourcePath, {
+      cwd: dirname(ctx.fs.processPath(documentTarget)),
+      signal,
+    })
+    if (sourceTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, sourceTarget)) {
+      return json(403, { code: 'denied', message: 'file is outside the workspace root' })
+    }
+    const desktop = ctx.get('desktopFiles')
+    if (desktop === undefined || typeof desktop.open !== 'function' || desktop.canOpen?.() !== true) {
+      return json(503, { code: 'unavailable', message: 'native file opening is unavailable' })
+    }
+    await desktop.open({ path: ctx.fs.processPath(sourceTarget), action: 'open' }, signal)
+    return json(200, { ok: true })
   } catch (error) {
     const failure = failureOf(error)
     return json(failure.status, { code: failure.code, message: failure.message })

@@ -38,7 +38,7 @@ English | [简体中文](README.zh-CN.md)
 - **Floating format bar.** Select text or place the cursor inside a format, heading or link: its source markers appear and the matching toolbar actions are active.
 - **Editable tables.** Edit cells, open row/column menus, change alignment, and drag rows or columns to reorder. A colored grid line marks the drop position.
 - **Path organization.** Use **路径整理** in the editor header to move the document's local images and attachments (SVG, ZIP, PDF, DOCX, etc.) into the sibling `assets/` directory, rename them `<document>_<n>` in appearance order, and rewrite their links. Remote links are left untouched; if a file is outside the workspace, the editor asks for permission before moving it.
-- **Insert files.** Use **插入文件** or paste/drop an image or attachment; it is saved as `<document>_<n>.<ext>` under `assets/`. Non-previewable files render as native file cards.
+- **Insert files.** Use **插入文件** or paste/drop an image or attachment; it is saved as `<document>_<n>.<ext>` under `assets/`. Non-previewable files render as native file cards, and clicking one uses the DSH desktop opener (with a browser fallback). SVG clipboard markup is preserved when the clipboard provides it.
 - **Heading outline.** A compact rail on the right shows the heading hierarchy and the current section; hover reveals a preview and clicking jumps to the heading.
 - **Autosave with conflict protection.** Changes save automatically through an authenticated Host route with version tokens. External edits produce a conflict prompt; BOM and CRLF are preserved.
 - **Rename-safe saves.** If a note is renamed outside DSH, the editor follows a unique renamed sibling; otherwise it preserves the buffer and lets you save it as a copy.
