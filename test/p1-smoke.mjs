@@ -2140,6 +2140,7 @@ const organizeRuntime = {
       return { entries: [
         { name: '风险与收益_9.png', type: 'file', size: 4 },
         { name: 'two.png', type: 'file', size: 4 },
+        { name: 'unused-package', type: 'directory' },
       ] }
     }
     return { entries: [{ name: '风险与收益.md', type: 'file', size: organizeDoc.length }] }
@@ -2188,6 +2189,7 @@ assert.ok(organizedText.includes('[archive](assets/风险与收益_3.zip)'), 'a 
 assert.ok(organizedText.includes('https://example.com/x.png'), 'remote image links are left untouched')
 assert.ok(organizedText.includes('[note](other.md)'), 'links to other Markdown notes are left untouched')
 assert.ok(organizerDeletes.includes('assets/风险与收益_9.png'), 'unreferenced assets are deleted')
+assert.ok(organizerDeletes.includes('assets/unused-package'), 'unreferenced directories are deleted')
 assert.ok(!organizerDeletes.includes('assets/two.png'), 'referenced assets are kept')
 await act(async () => { organizeRoot.unmount() })
 organizeContainer.remove()
@@ -2471,6 +2473,7 @@ const hostCtx = {
   sandboxPolicy: { workspaceRoot: '/tmp/ws', resolve() { return { mode: 'workspace-write', workspaceRoot: '/tmp/ws' } } },
   fs: {
     async resolve(path) { return { targetKey: path, displayPath: path } },
+    async stat(target) { return { type: target.targetKey.endsWith('folder') ? 'directory' : 'file' } },
     processPath(target) { return target.targetKey },
     contains(root, child) {
       if (hostBodies.outside === true && child.targetKey.includes('outside')) return false

@@ -39,6 +39,7 @@
 
 import { createHash } from 'node:crypto'
 import { dirname, extname, join } from 'node:path'
+import { rm } from 'node:fs/promises'
 
 /** Host capabilities this route needs. */
 export const inject = ['connection', 'fs', 'sandboxPolicy', 'sessions']
@@ -487,7 +488,18 @@ async function deleteAssets(ctx, request) {
       if (target.targetKey !== assetsTarget.targetKey && !ctx.fs.contains(assetsTarget, target)) {
         return json(403, { code: 'denied', message: 'only files under assets/ may be deleted' })
       }
-      await ctx.fs.deleteFile(target, undefined, signal, sandboxPolicy)
+      const info = await ctx.fs.stat(target, signal)
+      if (info === undefined) return json(404, { code: 'missing', message: 'asset not found' })
+      if (target.targetKey === assetsTarget.targetKey) {
+        return json(403, { code: 'denied', message: 'the assets directory itself cannot be deleted' })
+      }
+      if (info.type === 'directory') {
+        // The composed fs API exposes no directory removal; paths are verified
+        // inside assets/ above, so remove this verified directory recursively.
+        await rm(ctx.fs.processPath(target), { recursive: true, force: true })
+      } else {
+        await ctx.fs.deleteFile(target, undefined, signal, sandboxPolicy)
+      }
       deleted.push(path)
     }
     return json(200, { ok: true, deleted })

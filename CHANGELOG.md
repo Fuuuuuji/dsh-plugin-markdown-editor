@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.9.2] - 2026-12-13
+
+### Fixed
+
+- Asset cleanup now removes every unreferenced entry type, not just top-level images: ZIP/PDF/other files and unused subdirectories are removed, while sibling-note references protect shared files.
+- Unused directory removal is confined to the document's sibling assets directory; the assets directory itself is never removed.
+
 ## [2.9.1] - 2026-12-13
 
 ### Fixed

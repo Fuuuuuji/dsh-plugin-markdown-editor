@@ -643,6 +643,29 @@ function collectAssetReferences(text) {
   }
   return names
 }
+/**
+ * Collect top-level directories under the sibling assets directory that a
+ * document references, so shared directories are never removed.
+ * @param {string} text - Markdown source.
+ * @returns {Set<string>} referenced directory names.
+ */
+function collectAssetDirectories(text) {
+  const directories = new Set()
+  const pattern = /!?\[[^\]\n]*\]\(([^)\s]+)\)/gu
+  let match
+  while ((match = pattern.exec(text)) !== null) {
+    const path = localFilePath(match[1])
+    if (path === undefined) continue
+    const normalized = path.replace(/\\/gu, '/').replace(/^\.\//u, '')
+    const marker = normalized.lastIndexOf('/assets/')
+    const relative = normalized.startsWith('assets/')
+      ? normalized.slice('assets/'.length)
+      : marker === -1 ? '' : normalized.slice(marker + '/assets/'.length)
+    const slash = relative.indexOf('/')
+    if (slash > 0) directories.add(relative.slice(0, slash))
+  }
+  return directories
+}
 
 /* ------------------------------------------------------------------ */
 /* Drafts (localStorage)                                              */
@@ -5497,6 +5520,7 @@ export function EditorBody(props) {
     }
     const parts = splitPath(current.path)
     const references = collectAssetReferences(text)
+    const directories = collectAssetDirectories(text)
     try {
       const files = await runtime.listDirectory(current.sessionId, parts.dir)
       let scanned = 0
@@ -5507,11 +5531,14 @@ export function EditorBody(props) {
         const sibling = await runtime.readFile(current.sessionId, joinPath(parts.dir, entry.name))
         const decoded = decodeBytes(sibling.data)
         for (const name of collectAssetReferences(decoded.text)) references.add(name)
+        for (const name of collectAssetDirectories(decoded.text)) directories.add(name)
       }
       const assets = await runtime.listDirectory(current.sessionId, joinPath(parts.dir, 'assets'))
       const unused = (Array.isArray(assets?.entries) ? assets.entries : [])
-        .filter((entry) => entry.type === 'file' && typeof entry.name === 'string'
-          && !entry.name.startsWith('.') && !references.has(entry.name))
+        .filter((entry) => typeof entry.name === 'string' && !entry.name.startsWith('.'))
+        .filter((entry) => entry.type === 'directory'
+          ? !directories.has(entry.name)
+          : entry.type === 'file' && !references.has(entry.name))
         .map((entry) => `assets/${entry.name}`)
       if (unused.length === 0) return { deleted: 0, failed: false }
       const result = await runtime.deleteAssets({
