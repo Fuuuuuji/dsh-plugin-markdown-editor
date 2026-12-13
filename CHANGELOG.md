@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-13
+
+### Added
+
+- Header **插入图片** button with a native image picker.
+- Picked images are saved to the document's sibling `assets/` directory as `<document>_<n>`, preserving selection order and continuing after existing numbered files.
+- The Host asset route accepts an exact-name mode for this flow; pasted/dropped images keep content-addressed names.
+
 ## [2.3.0] - 2026-12-13
 
 ### Added

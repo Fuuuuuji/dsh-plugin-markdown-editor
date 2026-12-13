@@ -83,6 +83,7 @@ function failureOf(error) {
     case 'FS_STALE_VERSION':
       return { status: 409, code: 'stale', message }
     case 'FS_ALREADY_EXISTS':
+    case 'FS_NOT_OBSERVED':
       return { status: 409, code: 'exists', message }
     case 'FS_PERMISSION_DENIED':
     case 'FS_SANDBOX_DENIED':
@@ -221,7 +222,7 @@ async function saveAsset(ctx, request) {
   if (typeof body !== 'object' || body === null) {
     return json(400, { code: 'bad-request', message: 'expected a JSON object' })
   }
-  const { sessionId, documentPath, fileName, data } = body
+  const { sessionId, documentPath, fileName, data, exactName } = body
   if (typeof sessionId !== 'string' || sessionId.length === 0
     || typeof documentPath !== 'string' || documentPath.length === 0
     || typeof data !== 'string' || data.length === 0) {
@@ -229,6 +230,9 @@ async function saveAsset(ctx, request) {
   }
   if (data.length > MAX_ASSET_BYTES * 2) {
     return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
+  }
+  if (exactName !== undefined && typeof exactName !== 'boolean') {
+    return json(400, { code: 'bad-request', message: 'exactName must be a boolean' })
   }
   if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(data)) {
     return json(400, { code: 'bad-request', message: 'data must be base64' })
@@ -252,7 +256,8 @@ async function saveAsset(ctx, request) {
   const signal = request.signal
   const cwd = session.header.cwd ?? ctx.sandboxPolicy.workspaceRoot
   const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 10)
-  const name = `${assetStem(fileName)}-${digest}.${extension}`
+  const stem = assetStem(fileName)
+  const name = exactName === true ? `${stem}.${extension}` : `${stem}-${digest}.${extension}`
   const relativePath = `assets/${name}`
   try {
     const root = await ctx.fs.resolve(cwd, { signal })
@@ -268,9 +273,13 @@ async function saveAsset(ctx, request) {
     try {
       await ctx.fs.writeBytes(assetTarget, bytes, { kind: 'createIfAbsent' }, signal, sandboxPolicy)
     } catch (error) {
+      const collision = typeof error === 'object' && error !== null
+        && (error.code === 'FS_ALREADY_EXISTS' || error.code === 'FS_NOT_OBSERVED')
+      if (exactName === true && collision) {
+        return json(409, { code: 'exists', message: 'asset name already exists' })
+      }
       // Identical bytes already exist under the content-addressed name.
-      if (typeof error !== 'object' || error === null
-        || (error.code !== 'FS_ALREADY_EXISTS' && error.code !== 'FS_NOT_OBSERVED')) throw error
+      if (!collision) throw error
     }
     return json(200, { ok: true, path: relativePath, name, bytes: bytes.length })
   } catch (error) {

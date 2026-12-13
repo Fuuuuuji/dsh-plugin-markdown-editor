@@ -444,6 +444,47 @@ function imageAltOf(file) {
   return stem.length > 0 ? stem : '图片'
 }
 
+/**
+ * The document stem used for ordered `<document>_<n>` asset names.
+ * @param {string} path - document path.
+ * @returns {string} a file-name-safe stem.
+ */
+function assetStemForDocument(path) {
+  const stem = splitPath(path).stem.normalize('NFC')
+    .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+    .replace(/^-+|-+$/gu, '')
+    .slice(0, 60)
+  return stem.length > 0 ? stem : 'image'
+}
+
+/**
+ * Find the next `<document>_<n>` sequence in the sibling assets directory.
+ * @param {{ listDirectory?: Function }} runtime - editor runtime.
+ * @param {{ sessionId: string, path: string }} target - document coordinates.
+ * @param {string} stem - document stem.
+ * @returns {Promise<number>} the next 1-based sequence.
+ */
+async function nextAssetSequence(runtime, target, stem) {
+  const parts = splitPath(target.path)
+  if (typeof runtime.listDirectory !== 'function') return 1
+  let listing
+  try {
+    listing = await runtime.listDirectory(target.sessionId, joinPath(parts.dir, 'assets'))
+  } catch {
+    return 1
+  }
+  const entries = Array.isArray(listing?.entries) ? listing.entries : []
+  const prefix = `${stem}_`
+  const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(\\d+)\\.[^.]+$`, 'u')
+  let next = 1
+  for (const entry of entries) {
+    if (typeof entry?.name !== 'string') continue
+    const match = pattern.exec(entry.name)
+    if (match !== null) next = Math.max(next, Number(match[1]) + 1)
+  }
+  return next
+}
+
 /* ------------------------------------------------------------------ */
 /* Drafts (localStorage)                                              */
 /* ------------------------------------------------------------------ */
@@ -590,6 +631,7 @@ const CSS_TEXT = `
 .mde-meta { font-variant-numeric: tabular-nums; }
 .mde-spacer { flex: 1 1 auto; }
 .mde-fmt { padding: 1px 6px; line-height: 1.4; }
+.mde-file-input { display: none; }
 .mde-btn { border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 .mde-btn:disabled { opacity: 0.45; cursor: default; }
 .mde-status[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
@@ -4625,6 +4667,7 @@ export function EditorBody(props) {
   const lastAttemptAt = useRef(0)
   const externalTextRef = useRef('')
   const cmViewRef = useRef(null)
+  const imageInputRef = useRef(null)
 
   const target = useMemo(() => {
     const parsed = parseSessionAddress(resourceAddress)
@@ -5123,21 +5166,31 @@ export function EditorBody(props) {
    * @param {number} at - insertion position.
    * @returns {Promise<void>} completion.
    */
-  const importImages = useCallback(async (files, view, at) => {
+  const importImages = useCallback(async (files, view, at, options) => {
     const current = targetRef.current
     if (current === undefined || typeof runtime.saveAsset !== 'function') return
+    const stem = assetStemForDocument(current.path)
+    let sequence = options?.ordered === true ? await nextAssetSequence(runtime, current, stem) : undefined
     let cursor = at
     try {
       for (const file of files) {
         if (file.size > 16 * 1024 * 1024) throw new Error('image exceeds 16 MB')
         const buffer = await file.arrayBuffer()
-        const result = await runtime.saveAsset({
-          sessionId: current.sessionId,
-          documentPath: current.path,
-          fileName: file.name,
-          data: bytesToBase64(new Uint8Array(buffer)),
-        })
-        if (!result.ok) throw new Error(result.code ?? String(result.status ?? 'upload failed'))
+        let result
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const ordered = sequence !== undefined
+          result = await runtime.saveAsset({
+            sessionId: current.sessionId,
+            documentPath: current.path,
+            fileName: ordered ? `${stem}_${sequence}` : file.name,
+            exactName: ordered,
+            data: bytesToBase64(new Uint8Array(buffer)),
+          })
+          if (result.ok || result.code !== 'exists' || sequence === undefined) break
+          sequence += 1
+        }
+        if (!result?.ok) throw new Error(result?.code ?? String(result?.status ?? 'upload failed'))
+        if (sequence !== undefined) sequence += 1
         cursor = insertImageMarkdown(view, cursor, result.path, imageAltOf(file))
       }
       patch({ message: '', notice: t('image.saved') })
@@ -5146,6 +5199,20 @@ export function EditorBody(props) {
       patch({ message: `${t('image.uploadFailed')}: ${messageOf(error)}`, notice: '' })
     }
   }, [patch, runtime, t])
+
+  /**
+   * Open the image picker and import the selected files with ordered names.
+   * @param {Event} event - input change event.
+   * @returns {void}
+   */
+  const onImageInput = useCallback((event) => {
+    const input = event.target
+    const files = Array.from(input.files ?? []).filter((file) => UPLOADABLE_IMAGE.test(file.type))
+    input.value = ''
+    const view = cmViewRef.current
+    if (files.length === 0 || view === null) return
+    void importImages(files, view, view.state.selection.main.from, { ordered: true })
+  }, [importImages])
 
   /** Discard local edits and adopt what is on disk. */
   const loadExternal = useCallback(async () => {
@@ -5284,6 +5351,19 @@ export function EditorBody(props) {
       h('span', { className: 'mde-badge' }, t('viewer.label')),
       h('span', { className: 'mde-meta' }, `${state.text.length} ${t('conflict.chars')}`),
       h('span', { className: 'mde-spacer' }),
+      h('input', {
+        ref: imageInputRef,
+        className: 'mde-file-input',
+        type: 'file',
+        accept: 'image/*',
+        multiple: true,
+        onChange: onImageInput,
+      }),
+      h('button', {
+        className: 'mde-btn',
+        type: 'button',
+        onClick: () => { imageInputRef.current?.click() },
+      }, t('image.insert')),
       h('button', {
         className: 'mde-btn',
         type: 'button',

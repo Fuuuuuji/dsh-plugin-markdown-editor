@@ -1980,6 +1980,62 @@ assert.ok(pasteView.state.doc.toString().includes('![pasted](assets/pasted.png)'
 await act(async () => { pasteRoot.unmount() })
 pasteContainer.remove()
 
+/* ---------------- ordered image picker ---------------- */
+const pickerContainer = document.createElement('div')
+document.body.appendChild(pickerContainer)
+const pickerUploads = []
+let pickerView
+const pickerRuntime = {
+  readFile: async () => ({ data: new TextEncoder().encode('# 风险与收益\n\n'), version: 'v1', bytes: 18 }),
+  statFile: async () => ({ version: 'v1', bytes: 18 }),
+  saveFile: async () => ({ ok: true, version: 'v2' }),
+  createFile: async () => ({ ok: true, version: 'v2' }),
+  listDirectory: async () => ({
+    entries: [
+      { name: '风险与收益_1.png', type: 'file', size: 4 },
+      { name: '风险与收益_3.png', type: 'file', size: 4 },
+      { name: 'unrelated.png', type: 'file', size: 4 },
+    ],
+  }),
+  saveAsset: async (request) => {
+    pickerUploads.push(request)
+    return { ok: true, path: `assets/${request.fileName}.png`, name: `${request.fileName}.png`, bytes: 4 }
+  },
+}
+let pickerRoot
+await act(async () => {
+  pickerRoot = createRoot(pickerContainer)
+  pickerRoot.render(React.createElement(chunkExports.EditorBody, {
+    content: { kind: 'renderer', revision: 0, loaded() {}, failed() {}, reload() {} },
+    resourceAddress: 'dsh-resource://file/session/sess-picker/notes/%E9%A3%8E%E9%99%A9%E4%B8%8E%E6%94%B6%E7%9B%8A.md',
+    t: (key) => key,
+    useTabInfo: () => ({ tab: { id: 'picker-body-tab', actions: { openResource() {} } } }),
+    wrap: true,
+    runtime: pickerRuntime,
+    useResource: () => ({ status: 'live', value: { absolutePath: '/notes/风险与收益.md' } }),
+    onEditorView: (view) => { if (view !== null) pickerView = view },
+  }))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+})
+const imageInput = pickerContainer.querySelector('.mde-file-input')
+assert.ok(imageInput !== null, 'the header exposes an image picker input')
+const pickerButton = [...pickerContainer.querySelectorAll('.mde-bar button')].find((button) => button.textContent === 'image.insert')
+assert.ok(pickerButton !== undefined, 'the header exposes the insert-image button')
+const imageFileA = new File([new Uint8Array([137, 80, 78, 71])], 'a.png', { type: 'image/png' })
+const imageFileB = new File([new Uint8Array([137, 80, 78, 71])], 'b.png', { type: 'image/png' })
+Object.defineProperty(imageInput, 'files', { value: [imageFileA, imageFileB], configurable: true })
+await act(async () => {
+  imageInput.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await new Promise((resolve) => setTimeout(resolve, 120))
+})
+assert.equal(pickerUploads.length, 2, 'both selected images are uploaded')
+assert.deepEqual(pickerUploads.map((upload) => upload.fileName), ['风险与收益_4', '风险与收益_5'], 'ordered names follow the existing sequence')
+assert.deepEqual(pickerUploads.map((upload) => upload.exactName), [true, true])
+assert.ok(pickerView.state.doc.toString().includes('![a](assets/风险与收益_4.png)'), 'the first ordered image is inserted')
+assert.ok(pickerView.state.doc.toString().includes('![b](assets/风险与收益_5.png)'), 'the second ordered image is inserted')
+await act(async () => { pickerRoot.unmount() })
+pickerContainer.remove()
+
 /* ---------------- external rename while editing ---------------- */
 const renameBodyContainer = document.createElement('div')
 document.body.appendChild(renameBodyContainer)
@@ -2319,6 +2375,17 @@ assert.ok(assetCalls.at(-1).target.endsWith(assetResult.body.path), 'the asset i
 assert.deepEqual(assetCalls.at(-1).intent, { kind: 'createIfAbsent' })
 assert.ok(assetCalls.at(-1).bytes.length > 0, 'the host decodes the base64 image')
 assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x.png', data: 'AAAA' })).status, 415)
+const orderedAsset = await postAsset({
+  sessionId: 'sess-1',
+  documentPath: 'n/a.md',
+  fileName: '风险与收益_4',
+  exactName: true,
+  data: onePixelPng,
+})
+assert.equal(orderedAsset.status, 200)
+assert.match(orderedAsset.body.path, /^assets\/风险与收益_4\.png$/u, 'exact names keep the ordered document prefix')
+assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x', exactName: 'yes', data: onePixelPng })).status, 400)
+
 assert.equal((await postAsset({ sessionId: 'nope', documentPath: 'n/a.md', fileName: 'x.png', data: onePixelPng })).status, 404)
 assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x.png', data: '!!!!' })).status, 400)
 
