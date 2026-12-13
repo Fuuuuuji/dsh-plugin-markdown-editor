@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.3] - 2026-12-13
+
+### Changed
+
+- Hovered table rows/columns now use the same light gray as the header row.
+- Re-recorded the demo with captions positioned next to the mouse interaction.
+
 ## [3.2.2] - 2026-12-13
 
 ### Changed

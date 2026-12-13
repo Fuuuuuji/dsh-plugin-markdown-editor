@@ -209,7 +209,7 @@ var ra=Object.defineProperty;var Yx=Object.getOwnPropertyDescriptor;var Ux=Objec
 .mde-table-append-column { right: -24px; top: 0; }
 .mde-cm .mde-table thead th { background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-base)) !important; font-weight: 650; }
 .mde-table-hover-row > td,
-.mde-table-hover-col { background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, var(--dsw-alias-bg-base)) !important; }
+.mde-table-hover-col { background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-base)) !important; }
 .mde-table-hover-row > td.mde-table-hover-cell { background: color-mix(in srgb, #facc15 22%, var(--dsw-alias-bg-base)) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, #eab308 36%, transparent); }
 .mde-table-source-toggle { margin: 0 6px 0 0; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-secondary); border-radius: 4px; padding: 0 6px; font-size: 11px; line-height: 1.7; cursor: pointer; vertical-align: middle; }
 .mde-cm .mde-table { border-collapse: collapse; font-size: 13px; width: 100%; table-layout: auto; }
