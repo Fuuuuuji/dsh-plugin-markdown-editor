@@ -1937,6 +1937,49 @@ assert.equal(container.querySelectorAll('.mde-fmt').length, 0, 'header format bu
 await act(async () => { reactRoot.unmount() })
 container.remove()
 
+/* ---------------- pasted image becomes a sibling asset link ---------------- */
+const pasteContainer = document.createElement('div')
+document.body.appendChild(pasteContainer)
+const pasteUploads = []
+let pasteView
+const pasteRuntime = {
+  readFile: async () => ({ data: new TextEncoder().encode('# Paste test\n\n'), version: 'v1', bytes: 14 }),
+  statFile: async () => ({ version: 'v1', bytes: 14 }),
+  saveFile: async () => ({ ok: true, version: 'v2' }),
+  createFile: async () => ({ ok: true, version: 'v2' }),
+  saveAsset: async (request) => {
+    pasteUploads.push(request)
+    return { ok: true, path: 'assets/pasted.png', name: 'pasted.png', bytes: 8 }
+  },
+}
+let pasteRoot
+await act(async () => {
+  pasteRoot = createRoot(pasteContainer)
+  pasteRoot.render(React.createElement(chunkExports.EditorBody, {
+    content: { kind: 'renderer', revision: 0, loaded() {}, failed() {}, reload() {} },
+    resourceAddress: 'dsh-resource://file/session/sess-paste/notes/paste.md',
+    t: (key) => key,
+    useTabInfo: () => ({ tab: { id: 'paste-body-tab', actions: { openResource() {} } } }),
+    wrap: true,
+    runtime: pasteRuntime,
+    useResource: () => ({ status: 'live', value: { absolutePath: '/notes/paste.md' } }),
+    onEditorView: (view) => { if (view !== null) pasteView = view },
+  }))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+})
+const pasteFile = new File([new Uint8Array([137, 80, 78, 71])], 'pasted.png', { type: 'image/png' })
+const pasteEvent = new window.Event('paste', { bubbles: true, cancelable: true })
+Object.defineProperty(pasteEvent, 'clipboardData', { value: { files: [pasteFile], items: [] } })
+pasteContainer.querySelector('.cm-content').dispatchEvent(pasteEvent)
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
+assert.equal(pasteUploads.length, 1, 'pasted image is sent to the Host asset route')
+assert.equal(pasteUploads[0].documentPath, 'notes/paste.md')
+assert.equal(pasteUploads[0].fileName, 'pasted.png')
+assert.ok(pasteUploads[0].data.length > 0, 'the image bytes are base64 encoded')
+assert.ok(pasteView.state.doc.toString().includes('![pasted](assets/pasted.png)'), 'the pasted image inserts a relative asset link')
+await act(async () => { pasteRoot.unmount() })
+pasteContainer.remove()
+
 /* ---------------- external rename while editing ---------------- */
 const renameBodyContainer = document.createElement('div')
 document.body.appendChild(renameBodyContainer)
@@ -2200,15 +2243,17 @@ assert.equal(document.querySelectorAll('[id^="dmermaid-"], [id^="dsh-mermaid-"]'
 /* ---------------- Host save route ---------------- */
 const host = await import(`${new URL('../index.js', import.meta.url).href}`)
 const calls = []
-let route
+const assetCalls = []
+const routes = new Map()
 const hostBodies = {}
 const hostCtx = {
   effect(fn) { return fn() },
-  connection: { fetch: { register(value) { route = value; return async () => {} } } },
+  connection: { fetch: { register(value) { routes.set(value.path, value); return async () => {} } } },
   sessions: { get(id) { return id === 'sess-1' ? { header: { cwd: '/tmp/ws' } } : undefined } },
   sandboxPolicy: { workspaceRoot: '/tmp/ws', resolve() { return { mode: 'workspace-write', workspaceRoot: '/tmp/ws' } } },
   fs: {
     async resolve(path) { return { targetKey: path, displayPath: path } },
+    processPath(target) { return target.targetKey },
     contains() { return true },
     async writeText(target, text, intent, signal, policy) {
       if (hostBodies.fail === 'stale') {
@@ -2219,13 +2264,29 @@ const hostCtx = {
       calls.push({ target: target.targetKey, text, intent, policy })
       return { operation: 'update', version: 'v2' }
     },
+    async writeBytes(target, bytes, intent, signal, policy) {
+      assetCalls.push({ target: target.targetKey, bytes, intent, policy })
+      return { operation: 'create', version: 'v1' }
+    },
   },
 }
 host.apply(hostCtx)
+const route = routes.get('/api/markdown-editor.save')
+const assetRoute = routes.get('/api/markdown-editor.asset')
 assert.equal(route.path, '/api/markdown-editor.save')
 assert.deepEqual(route.methods, ['POST'])
+assert.equal(assetRoute.path, '/api/markdown-editor.asset')
+assert.deepEqual(assetRoute.methods, ['POST'])
 const post = async (body) => {
   const response = await route.fetch(new Request('http://127.0.0.1:64546/api/markdown-editor.save', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }))
+  return { status: response.status, body: await response.json() }
+}
+const postAsset = async (body) => {
+  const response = await assetRoute.fetch(new Request('http://127.0.0.1:64546/api/markdown-editor.asset', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -2242,6 +2303,24 @@ hostBodies.fail = 'stale'
 assert.equal((await post({ sessionId: 'sess-1', path: 'n/a.md', text: 'x', baseVersion: 'v1' })).status, 409)
 assert.equal((await post({ sessionId: 'nope', path: 'a', text: 'x', baseVersion: 'v1' })).status, 404)
 assert.equal((await post({ sessionId: 'sess-1', path: '', text: 'x' })).status, 400)
+assert.equal((await post({ sessionId: 'sess-1', path: '', text: 'x' })).status, 400)
+
+/* ---------------- Host image asset route ---------------- */
+const onePixelPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII='
+const assetResult = await postAsset({
+  sessionId: 'sess-1',
+  documentPath: 'n/a.md',
+  fileName: '截图 image.png',
+  data: onePixelPng,
+})
+assert.equal(assetResult.status, 200)
+assert.match(assetResult.body.path, /^assets\/[^/]+-[a-f0-9]{10}\.png$/u, 'asset path is relative beside the document')
+assert.ok(assetCalls.at(-1).target.endsWith(assetResult.body.path), 'the asset is written under the document assets directory')
+assert.deepEqual(assetCalls.at(-1).intent, { kind: 'createIfAbsent' })
+assert.ok(assetCalls.at(-1).bytes.length > 0, 'the host decodes the base64 image')
+assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x.png', data: 'AAAA' })).status, 415)
+assert.equal((await postAsset({ sessionId: 'nope', documentPath: 'n/a.md', fileName: 'x.png', data: onePixelPng })).status, 404)
+assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x.png', data: '!!!!' })).status, 400)
 
 /* ---------------- block-widget measurement CSS invariant ---------------- */
 const editorBundle = await readFile(join(root, 'client.editor.js'), 'utf8')

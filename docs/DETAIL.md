@@ -163,6 +163,7 @@ Mermaid 图表（懒加载 5.4 MB chunk，跟随深浅色主题）、GFM 表格 
 ## 安全与边界
 
 - 写路由位于 DSH 的 `/api` 认证围栏内，只有本机 owner 连接可达。
+- 图片资源走单独的 `/api/markdown-editor.asset`：只接受 PNG/JPEG/GIF/WebP/AVIF 魔数，限制 16 MB，写入文档同目录 `assets/`，文件名使用内容哈希避免冲突。
 - 只允许写当前会话 workspace 根目录内的文件；路径经 `fs.resolve` + `contains` 校验。
 - 写入受当前会话沙箱策略约束（只读模式下保存会失败并提示）。
 - 单次保存正文上限 4 MB；只处理 UTF-8 文本。

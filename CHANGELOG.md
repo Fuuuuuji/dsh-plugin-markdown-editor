@@ -2,6 +2,15 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-13
+
+### Added
+
+- Paste or drag images into the editor and save them beside the document under `assets/`, then insert a relative Markdown link.
+- Supported formats: PNG, JPEG, GIF, WebP and AVIF, up to 16 MB per image.
+- Content-addressed asset names avoid collisions and deduplicate repeated pastes.
+- Absolute/iCloud document paths are resolved through the same Host workspace boundary as text saves.
+
 ## [2.2.5] - 2026-12-13
 
 ### Fixed

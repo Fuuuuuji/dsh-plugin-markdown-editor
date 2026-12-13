@@ -37,6 +37,7 @@ English | [简体中文](README.zh-CN.md)
 - **WYSIWYG editing.** Headings, lists, tasks, quotes, bold, italic, underline, strikethrough, inline code, highlight, links, math and footnotes edit directly in the typeset view.
 - **Floating format bar.** Select text or place the cursor inside a format, heading or link: its source markers appear and the matching toolbar actions are active.
 - **Editable tables.** Edit cells, open row/column menus, change alignment, and drag rows or columns to reorder. A colored grid line marks the drop position.
+- **Paste or drop images.** Pasted/dropped PNG, JPEG, GIF, WebP and AVIF files are written to the document's sibling `assets/` directory and linked with a relative path.
 - **Heading outline.** A compact rail on the right shows the heading hierarchy and the current section; hover reveals a preview and clicking jumps to the heading.
 - **Autosave with conflict protection.** Changes save automatically through an authenticated Host route with version tokens. External edits produce a conflict prompt; BOM and CRLF are preserved.
 - **Rename-safe saves.** If a note is renamed outside DSH, the editor follows a unique renamed sibling; otherwise it preserves the buffer and lets you save it as a copy.
@@ -91,6 +92,7 @@ pnpm run build
 3. Select text or place the cursor inside a syntax unit to show its source and the format bar.
 4. Hover the right-edge heading rail for the outline; click a tick to jump.
 5. Choose **Code** in the viewer menu for raw Markdown.
+6. Paste or drop an image to save it under `assets/` and insert its link.
 
 ## Keyboard shortcuts
 
@@ -114,7 +116,7 @@ pnpm run build
 | `src/decorations.js` | Single-pass live preview: inline ViewPlugin + block StateField, source reveal, lists, footnotes, widgets. |
 | `src/extras.js` | `markdownExtras` registry for math, Mermaid, tables and frontmatter. |
 | `src/katex-chunk.js` / `src/mermaid-chunk.js` | On-demand KaTeX and Mermaid chunks. |
-| `index.js` | Host: one authenticated save route with version tokens, workspace boundary and atomic writes. |
+| `index.js` | Host: authenticated save and image-asset routes with version tokens, workspace boundary and atomic writes. |
 
 ## Development
 
@@ -125,7 +127,7 @@ pnpm test
 node test/visual/build.mjs   # optional visual harness
 ```
 
-The smoke suite covers registration, chunk loading, encoding round-trips, live-preview decorations, table operations, formatting, outline collection and the Host save route.
+The smoke suite covers registration, chunk loading, encoding round-trips, live-preview decorations, table operations, formatting, outline collection, image asset insertion and the Host save/asset routes.
 
 ## Documentation
 

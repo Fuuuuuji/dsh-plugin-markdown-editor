@@ -378,6 +378,72 @@ function imageUrl(absolutePath, destination) {
   return `api/file?path=${encodeURIComponent(resolved)}`
 }
 
+/** Clipboard and drop image types the asset route accepts. */
+const UPLOADABLE_IMAGE = /^image\/(?:png|jpe?g|gif|webp|avif)$/iu
+
+/**
+ * Collect image files from one clipboard or drop transfer.
+ * @param {DataTransfer | null | undefined} transfer - the event transfer.
+ * @returns {File[]} image files, in transfer order.
+ */
+function imageFilesOf(transfer) {
+  if (transfer === null || transfer === undefined) return []
+  const files = []
+  for (const file of Array.from(transfer.files ?? [])) {
+    if (file instanceof File && UPLOADABLE_IMAGE.test(file.type)) files.push(file)
+  }
+  if (files.length > 0) return files
+  for (const item of Array.from(transfer.items ?? [])) {
+    if (item.kind !== 'file' || !UPLOADABLE_IMAGE.test(item.type)) continue
+    const file = item.getAsFile()
+    if (file !== null) files.push(file)
+  }
+  return files
+}
+
+/**
+ * Encode one byte array as base64 for the asset route.
+ * @param {Uint8Array} bytes - image bytes.
+ * @returns {string} base64.
+ */
+function bytesToBase64(bytes) {
+  let binary = ''
+  const chunk = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk))
+  }
+  return btoa(binary)
+}
+
+/**
+ * Insert one uploaded image on its own line and return the new cursor.
+ * @param {EditorView} view - editor view.
+ * @param {number} at - insertion position.
+ * @param {string} path - document-relative asset path.
+ * @param {string} alt - image alternative text.
+ * @returns {number} cursor after the inserted Markdown.
+ */
+function insertImageMarkdown(view, at, path, alt) {
+  const doc = view.state.doc
+  const pos = Math.max(0, Math.min(at, doc.length))
+  const line = doc.lineAt(pos)
+  const prefix = pos > line.from ? '\n' : ''
+  const suffix = pos < line.to ? '\n' : ''
+  const snippet = `${prefix}![${alt}](${path})${suffix}`
+  view.dispatch({ changes: { from: pos, to: pos, insert: snippet }, selection: { anchor: pos + snippet.length } })
+  return pos + snippet.length
+}
+
+/**
+ * A readable alt label for one pasted/dropped image.
+ * @param {File} file - source file.
+ * @returns {string} alt text.
+ */
+function imageAltOf(file) {
+  const stem = String(file.name ?? '').replace(/\.[^.]*$/u, '').replace(/[[\]\r\n]+/gu, ' ').trim()
+  return stem.length > 0 ? stem : '图片'
+}
+
 /* ------------------------------------------------------------------ */
 /* Drafts (localStorage)                                              */
 /* ------------------------------------------------------------------ */
@@ -3916,7 +3982,7 @@ function TableCellEditorOverlay(props) {
  * @returns {import('react').ReactNode} the host element.
  */
 function EditorSurface(props) {
-  const { initialText, wrap, replaceToken, externalTextRef, onChange, onSave, absolutePath, openUrl, onViewReady, extras, loadChunk, menuBridge, documentKey } = props
+  const { initialText, wrap, replaceToken, externalTextRef, onChange, onSave, absolutePath, openUrl, onViewReady, extras, loadChunk, menuBridge, documentKey, onImportImages } = props
   const hostRef = useRef(null)
   const viewRef = useRef(null)
   const liveRef = useRef(null)
@@ -4208,8 +4274,8 @@ function EditorSurface(props) {
     }, { x: payload.x, y: payload.y })
   }, [closeCellEditor])
 
-  const latest = useRef({ onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } })
-  latest.current = { onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } }
+  const latest = useRef({ onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportImages, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } })
+  latest.current = { onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportImages, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } }
 
   // Route menu actions back into this surface's CodeMirror view. The map holds
   // every open tab, so the shared menu bridge can dispatch to the right one.
@@ -4343,6 +4409,28 @@ function EditorSurface(props) {
             keydown: (event) => {
               if (event.key === 'Escape') latest.current.hideSelectionBar()
               return false
+            },
+            paste: (event, view) => {
+              const files = imageFilesOf(event.clipboardData)
+              if (files.length === 0 || typeof latest.current.onImportImages !== 'function') return false
+              event.preventDefault()
+              void latest.current.onImportImages(files, view, view.state.selection.main.from)
+              return true
+            },
+            dragover: (event) => {
+              const files = imageFilesOf(event.dataTransfer)
+              if (files.length === 0) return false
+              event.preventDefault()
+              if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'copy'
+              return true
+            },
+            drop: (event, view) => {
+              const files = imageFilesOf(event.dataTransfer)
+              if (files.length === 0 || typeof latest.current.onImportImages !== 'function') return false
+              event.preventDefault()
+              const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.from
+              void latest.current.onImportImages(files, view, pos)
+              return true
             },
           }),
         ],
@@ -5027,6 +5115,38 @@ export function EditorBody(props) {
     patch({ text, dirty: text !== stateRef.current.savedText, notice: '' })
   }, [patch])
 
+  /**
+   * Upload pasted/dropped image files beside the document and insert their
+   * relative Markdown links at the requested position.
+   * @param {File[]} files - image files.
+   * @param {EditorView} view - current editor view.
+   * @param {number} at - insertion position.
+   * @returns {Promise<void>} completion.
+   */
+  const importImages = useCallback(async (files, view, at) => {
+    const current = targetRef.current
+    if (current === undefined || typeof runtime.saveAsset !== 'function') return
+    let cursor = at
+    try {
+      for (const file of files) {
+        if (file.size > 16 * 1024 * 1024) throw new Error('image exceeds 16 MB')
+        const buffer = await file.arrayBuffer()
+        const result = await runtime.saveAsset({
+          sessionId: current.sessionId,
+          documentPath: current.path,
+          fileName: file.name,
+          data: bytesToBase64(new Uint8Array(buffer)),
+        })
+        if (!result.ok) throw new Error(result.code ?? String(result.status ?? 'upload failed'))
+        cursor = insertImageMarkdown(view, cursor, result.path, imageAltOf(file))
+      }
+      patch({ message: '', notice: t('image.saved') })
+      view.focus()
+    } catch (error) {
+      patch({ message: `${t('image.uploadFailed')}: ${messageOf(error)}`, notice: '' })
+    }
+  }, [patch, runtime, t])
+
   /** Discard local edits and adopt what is on disk. */
   const loadExternal = useCallback(async () => {
     const current = targetRef.current
@@ -5206,6 +5326,7 @@ export function EditorBody(props) {
         loadChunk,
         menuBridge,
         documentKey: tab.id,
+        onImportImages: importImages,
         onViewReady: (view) => { cmViewRef.current = view; onEditorView?.(view) },
       }))
 }

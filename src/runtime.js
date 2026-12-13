@@ -8,6 +8,8 @@
 
 /** Authenticated Host write route, document-relative so a mount prefix survives. */
 export const SAVE_ROUTE = 'api/markdown-editor.save'
+/** Authenticated Host route for a pasted/dropped image beside the document. */
+export const ASSET_ROUTE = 'api/markdown-editor.asset'
 
 /**
  * Unwrap one Client Remote result into its value or a thrown failure.
@@ -41,6 +43,28 @@ async function postSave(body) {
     })
     const result = await response.json().catch(() => ({}))
     if (response.ok) return { ok: true, version: typeof result.version === 'string' ? result.version : '' }
+    return { ok: false, status: response.status, code: typeof result.code === 'string' ? result.code : undefined }
+  } catch {
+    return { ok: false, status: 0, code: 'offline' }
+  }
+}
+
+/**
+ * POST one image asset.
+ * @param {object} body - request body.
+ * @returns {Promise<{ ok: true, path: string, name: string, bytes: number } | { ok: false, status: number, code?: string }>} the outcome.
+ */
+async function postAsset(body) {
+  try {
+    const response = await fetch(ASSET_ROUTE, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const result = await response.json().catch(() => ({}))
+    if (response.ok && result.ok === true && typeof result.path === 'string') {
+      return { ok: true, path: result.path, name: String(result.name ?? ''), bytes: Number(result.bytes ?? 0) }
+    }
     return { ok: false, status: response.status, code: typeof result.code === 'string' ? result.code : undefined }
   } catch {
     return { ok: false, status: 0, code: 'offline' }
@@ -90,6 +114,12 @@ export function createRuntime(ctx) {
      * @returns {Promise<object>} the outcome.
      */
     saveFile: (request) => postSave(request),
+    /**
+     * Write one image beside the document through the authenticated Host route.
+     * @param {object} request - `{ sessionId, documentPath, fileName, data }`.
+     * @returns {Promise<object>} the outcome.
+     */
+    saveAsset: (request) => postAsset(request),
     /**
      * Create one new file (conflict backups and copies).
      * @param {object} request - `{ sessionId, path, text }`.

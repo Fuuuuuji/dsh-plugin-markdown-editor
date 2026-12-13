@@ -15,16 +15,31 @@
  *   404:  { code: 'missing' }          session or file not found
  *   413:  { code: 'too-large' }        body above MAX_TEXT_BYTES
  *   400/500 on malformed input or an unexpected failure.
+ *
+ * Route: POST /api/markdown-editor.asset
+ *   body: { sessionId, documentPath, fileName, data (base64) }
+ *   200:  { ok: true, path: 'assets/<name>', name, bytes }
+ *   403:  { code: 'denied' }           document/assets outside the workspace
+ *   404:  { code: 'missing' }          session not found
+ *   413:  { code: 'too-large' }        above MAX_ASSET_BYTES or body cap
+ *   415:  { code: 'unsupported' }      bytes are not a supported image
  */
+
+import { createHash } from 'node:crypto'
+import { dirname, join } from 'node:path'
 
 /** Host capabilities this route needs. */
 export const inject = ['connection', 'fs', 'sandboxPolicy', 'sessions']
 
 /** Authenticated exact route for one editor save. */
 const SAVE_PATH = '/api/markdown-editor.save'
+/** Authenticated exact route for one image asset beside a document. */
+const ASSET_PATH = '/api/markdown-editor.asset'
 
 /** Largest UTF-8 document this route will publish. */
 const MAX_TEXT_BYTES = 4 * 1024 * 1024
+/** Largest decoded image this route will write beside a document. */
+const MAX_ASSET_BYTES = 16 * 1024 * 1024
 
 /**
  * Register the save route for the plugin's lifetime.
@@ -38,6 +53,12 @@ export function apply(ctx) {
     requestBody: 'buffered',
     fetch: (request) => save(ctx, request),
   }), 'markdown-editor: save route')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: ASSET_PATH,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: (request) => saveAsset(ctx, request),
+  }), 'markdown-editor: asset route')
 }
 
 /**
@@ -136,6 +157,122 @@ async function save(ctx, request) {
         : { kind: 'replaceIfVersion', version: baseVersion }
     const outcome = await ctx.fs.writeText(target, text, intent, signal, sandboxPolicy)
     return json(200, { operation: outcome.operation, version: outcome.version })
+  } catch (error) {
+    const failure = failureOf(error)
+    return json(failure.status, { code: failure.code, message: failure.message })
+  }
+}
+
+/**
+ * Detect one supported image from its magic bytes. The declared filename and
+ * media type are display hints only; the bytes decide the extension.
+ * @param {Uint8Array} bytes - decoded upload.
+ * @returns {string | undefined} `png`, `jpg`, `gif`, `webp` or `avif`.
+ */
+function imageExtension(bytes) {
+  if (bytes.length >= 8
+    && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'png'
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
+  if (bytes.length >= 6) {
+    const head = Buffer.from(bytes.subarray(0, 6)).toString('ascii')
+    if (head === 'GIF87a' || head === 'GIF89a') return 'gif'
+  }
+  if (bytes.length >= 12
+    && Buffer.from(bytes.subarray(0, 4)).toString('ascii') === 'RIFF'
+    && Buffer.from(bytes.subarray(8, 12)).toString('ascii') === 'WEBP') return 'webp'
+  if (bytes.length >= 12 && Buffer.from(bytes.subarray(4, 8)).toString('ascii') === 'ftyp') {
+    const brand = Buffer.from(bytes.subarray(8, 12)).toString('ascii')
+    if (brand === 'avif' || brand === 'avis') return 'avif'
+  }
+  return undefined
+}
+
+/**
+ * Sanitize an uploaded image's base name for a sibling `assets/` file.
+ * @param {unknown} value - original file name.
+ * @returns {string} a safe stem without extension or path separators.
+ */
+function assetStem(value) {
+  const name = typeof value === 'string' ? value : ''
+  const base = name.replace(/\\/gu, '/').split('/').pop() ?? ''
+  const stem = base.replace(/\.[^.]*$/u, '')
+  const cleaned = stem.normalize('NFC')
+    .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+    .replace(/^-+|-+$/gu, '')
+    .slice(0, 60)
+  return cleaned.length > 0 ? cleaned : 'image'
+}
+
+/**
+ * Write one pasted/dropped image into the document's sibling `assets/`
+ * directory. The returned path is relative to the document.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host plugin context.
+ * @param {Request} request - authenticated exact-route request.
+ * @returns {Promise<Response>} the asset write outcome.
+ */
+async function saveAsset(ctx, request) {
+  let body
+  try {
+    body = await request.json()
+  } catch {
+    return json(400, { code: 'bad-request', message: 'expected a JSON body' })
+  }
+  if (typeof body !== 'object' || body === null) {
+    return json(400, { code: 'bad-request', message: 'expected a JSON object' })
+  }
+  const { sessionId, documentPath, fileName, data } = body
+  if (typeof sessionId !== 'string' || sessionId.length === 0
+    || typeof documentPath !== 'string' || documentPath.length === 0
+    || typeof data !== 'string' || data.length === 0) {
+    return json(400, { code: 'bad-request', message: 'sessionId, documentPath, and data are required' })
+  }
+  if (data.length > MAX_ASSET_BYTES * 2) {
+    return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
+  }
+  if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(data)) {
+    return json(400, { code: 'bad-request', message: 'data must be base64' })
+  }
+  const bytes = Buffer.from(data, 'base64')
+  if (bytes.length === 0) {
+    return json(400, { code: 'bad-request', message: 'image is empty' })
+  }
+  if (bytes.length > MAX_ASSET_BYTES) {
+    return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
+  }
+  const extension = imageExtension(bytes)
+  if (extension === undefined) {
+    return json(415, { code: 'unsupported', message: 'supported images are PNG, JPEG, GIF, WebP and AVIF' })
+  }
+
+  const session = ctx.sessions.get(sessionId)
+  if (session === undefined) {
+    return json(404, { code: 'missing', message: 'session not found' })
+  }
+  const signal = request.signal
+  const cwd = session.header.cwd ?? ctx.sandboxPolicy.workspaceRoot
+  const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 10)
+  const name = `${assetStem(fileName)}-${digest}.${extension}`
+  const relativePath = `assets/${name}`
+  try {
+    const root = await ctx.fs.resolve(cwd, { signal })
+    const documentTarget = await ctx.fs.resolve(documentPath, { cwd, signal })
+    if (documentTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, documentTarget)) {
+      return json(403, { code: 'denied', message: 'document is outside the workspace root' })
+    }
+    const assetTarget = await ctx.fs.resolve(join(dirname(ctx.fs.processPath(documentTarget)), 'assets', name), { signal })
+    if (assetTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, assetTarget)) {
+      return json(403, { code: 'denied', message: 'asset is outside the workspace root' })
+    }
+    const sandboxPolicy = ctx.sandboxPolicy.resolve({ session })
+    try {
+      await ctx.fs.writeBytes(assetTarget, bytes, { kind: 'createIfAbsent' }, signal, sandboxPolicy)
+    } catch (error) {
+      // Identical bytes already exist under the content-addressed name.
+      if (typeof error !== 'object' || error === null
+        || (error.code !== 'FS_ALREADY_EXISTS' && error.code !== 'FS_NOT_OBSERVED')) throw error
+    }
+    return json(200, { ok: true, path: relativePath, name, bytes: bytes.length })
   } catch (error) {
     const failure = failureOf(error)
     return json(failure.status, { code: failure.code, message: failure.message })
