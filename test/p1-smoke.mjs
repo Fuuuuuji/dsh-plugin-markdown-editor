@@ -319,6 +319,11 @@ assert.equal(internals.imageUrl('/notes/deep/a.md', './img/p.png'), 'api/file?pa
 assert.equal(internals.imageUrl('/notes/a.md', 'https://x/y.png'), 'https://x/y.png')
 assert.equal(internals.imageUrl(undefined, './p.png'), undefined)
 assert.deepEqual(internals.parseSessionAddress('dsh-resource://file/session/sess-1/notes/a%20b.md'), { sessionId: 'sess-1', path: 'notes/a b.md' })
+assert.deepEqual(
+  internals.parseSessionAddress('dsh-resource://file/session/sess-1//Users/fujimac/Library/Mobile%20Documents/Notes/%E9%A3%8E%E9%99%A9.md'),
+  { sessionId: 'sess-1', path: '/Users/fujimac/Library/Mobile Documents/Notes/风险.md' },
+  'an absolute-path resource address keeps its leading slash',
+)
 
 /* ---------------- live preview decorations under a real CM view ---------------- */
 // Use the chunk's own CodeMirror instances: a second copy would break its

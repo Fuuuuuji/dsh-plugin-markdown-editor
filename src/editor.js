@@ -71,12 +71,18 @@ function parseSessionAddress(address) {
     return undefined
   }
   if (url.protocol !== 'dsh-resource:' || url.hostname !== 'file') return undefined
-  const parts = url.pathname.split('/').filter((part) => part.length > 0)
-  if (parts[0] !== 'session' || parts.length < 3) return undefined
+  const parts = url.pathname.split('/')
+  if (parts[0] !== '' || parts[1] !== 'session' || parts.length < 4) return undefined
   try {
+    // The address's fourth segment is empty when the tab was opened with an
+    // absolute path (`.../session/<id>//Users/...`); keep that leading slash.
+    const absolute = parts[3] === ''
+    const rest = parts.slice(absolute ? 4 : 3)
+    if (rest.length === 0 || (absolute && rest.every((part) => part.length === 0))) return undefined
+    const path = rest.map((part) => decodeURIComponent(part)).join('/')
     return {
-      sessionId: decodeURIComponent(parts[1]),
-      path: parts.slice(2).map((part) => decodeURIComponent(part)).join('/'),
+      sessionId: decodeURIComponent(parts[2]),
+      path: absolute ? `/${path}` : path,
     }
   } catch {
     return undefined

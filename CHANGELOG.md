@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.5] - 2026-12-13
+
+### Fixed
+
+- Fixed documents opened through an absolute `dsh-resource://file/session/...//Users/...` address. The parser was dropping the address's leading slash and asking the Host for a workspace-relative `Users/...` path, so an existing iCloud file appeared missing. Absolute addresses now keep their absolute path.
+- Added a parser regression test for absolute resource addresses.
+
 ## [2.2.4] - 2026-12-13
 
 ### Fixed
