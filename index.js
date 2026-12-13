@@ -8,7 +8,7 @@
  * version-guarded, atomically published write through the composed filesystem.
  *
  * Route: POST /api/markdown-editor.save
- *   body: { sessionId, path, text, baseVersion }
+ *   body: { sessionId, path, text, baseVersion, baseHash?, contentHash? }
  *   200:  { operation, version }
  *   409:  { code: 'stale' }            the file changed since baseVersion
  *   403:  { code: 'denied' }           sandbox policy or path outside the workspace
@@ -113,6 +113,30 @@ function json(status, body) {
  * @param {unknown} error - the caught value.
  * @returns {{ status: number, code: string, message: string }} the client-facing failure.
  */
+/**
+ * A compact content fingerprint shared with the editor, used to distinguish a
+ * metadata-only version change from a real external edit.
+ * @param {string} text - normalized document text.
+ * @returns {string} FNV-1a hash plus the character length.
+ */
+function contentFingerprint(text) {
+  let hash = 2166136261
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `${(hash >>> 0).toString(36)}:${text.length}`
+}
+
+/**
+ * Normalize disk text for content comparisons.
+ * @param {string} text - raw UTF-8 text.
+ * @returns {string} text without BOM and with LF line endings.
+ */
+function normalizedContent(text) {
+  return text.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n')
+}
+
 function failureOf(error) {
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
   const message = error instanceof Error ? error.message : String(error)
@@ -154,7 +178,7 @@ async function save(ctx, request) {
   if (typeof body !== 'object' || body === null) {
     return json(400, { code: 'bad-request', message: 'expected a JSON object' })
   }
-  const { sessionId, path, text, baseVersion, force } = body
+  const { sessionId, path, text, baseVersion, force, baseHash, contentHash } = body
   if (typeof sessionId !== 'string' || sessionId.length === 0
     || typeof path !== 'string' || path.length === 0
     || typeof text !== 'string') {
@@ -165,6 +189,12 @@ async function save(ctx, request) {
   }
   if (baseVersion !== null && baseVersion !== undefined && typeof baseVersion !== 'string') {
     return json(400, { code: 'bad-request', message: 'baseVersion must be a string or null' })
+  }
+  if (baseHash !== undefined && typeof baseHash !== 'string') {
+    return json(400, { code: 'bad-request', message: 'baseHash must be a string' })
+  }
+  if (contentHash !== undefined && typeof contentHash !== 'string') {
+    return json(400, { code: 'bad-request', message: 'contentHash must be a string' })
   }
   if (Buffer.byteLength(text, 'utf8') > MAX_TEXT_BYTES) {
     return json(413, { code: 'too-large', message: `document exceeds ${MAX_TEXT_BYTES} bytes` })
@@ -193,7 +223,33 @@ async function save(ctx, request) {
       : baseVersion === undefined || baseVersion === null
         ? { kind: 'createIfAbsent' }
         : { kind: 'replaceIfVersion', version: baseVersion }
-    const outcome = await ctx.fs.writeText(target, text, intent, signal, sandboxPolicy)
+    let outcome
+    try {
+      outcome = await ctx.fs.writeText(target, text, intent, signal, sandboxPolicy)
+    } catch (error) {
+      if (!force && typeof baseHash === 'string' && typeof contentHash === 'string'
+        && typeof error === 'object' && error !== null && error.code === 'FS_STALE_VERSION') {
+        const currentText = normalizedContent(await ctx.fs.readText(target, signal))
+        const currentVersion = (await ctx.fs.stat(target, signal))?.version
+        const currentHash = contentFingerprint(currentText)
+        if (currentVersion !== undefined && currentHash === contentHash) {
+          return json(200, { operation: 'unchanged', version: currentVersion })
+        }
+        if (currentVersion !== undefined && currentHash === baseHash) {
+          outcome = await ctx.fs.writeText(
+            target,
+            text,
+            { kind: 'replaceIfVersion', version: currentVersion },
+            signal,
+            sandboxPolicy,
+          )
+        } else {
+          throw error
+        }
+      } else {
+        throw error
+      }
+    }
     return json(200, { operation: outcome.operation, version: outcome.version })
   } catch (error) {
     const failure = failureOf(error)

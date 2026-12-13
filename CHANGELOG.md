@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.0] - 2026-12-13
+
+### Changed
+
+- Table hover uses a neutral gray row/column tint, with a brighter brand-tinted current cell and inset outline.
+- Saves now send content hashes; the Host rebases a version-only change when content is unchanged and treats identical writes as idempotent.
+- Saves for the same file are serialized across duplicate editor tabs; saved versions are shared, and a buffer matching disk content is adopted without a conflict.
+
 ## [3.1.0] - 2026-12-13
 
 ### Changed

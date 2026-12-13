@@ -19,7 +19,7 @@ Edit Markdown directly in DeepSeek Harness's right-side preview. No external edi
 - **Heading outline** — a compact right-edge rail with hover preview and click-to-jump.
 - **Files and attachments** — insert or paste files, keep ordered `<document>_<n>` names, and open them as native file cards.
 - **Path organization** — move used local assets into `assets/`, renumber them in document order, rewrite links and clean unused files.
-- **Safe autosave** — versioned Host writes, conflict prompts, BOM/CRLF preservation and rename-safe saves.
+- **Safe autosave** — content-aware version checks, serialized writes, conflict prompts, BOM/CRLF preservation and rename-safe saves.
 
 ## Install
 

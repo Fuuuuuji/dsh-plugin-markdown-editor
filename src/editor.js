@@ -744,6 +744,35 @@ const BUCKETS = new Map()
 /** @type {Map<string, { from: { sessionId: string, path: string }, to: { sessionId: string, path: string } }>} paths followed after an external rename, per tab. */
 const TARGET_OVERRIDES = new Map()
 
+/** Latest saved text and version per file, shared by duplicate editor tabs. */
+const SHARED_VERSIONS = new Map()
+/** Per-file save promise chains, so duplicate tabs cannot race writes. */
+const SAVE_QUEUES = new Map()
+
+/**
+ * Shared identity of one file.
+ * @param {{ sessionId: string, path: string }} target - file coordinates.
+ * @returns {string} the map key.
+ */
+function fileKeyOf(target) {
+  return `${target.sessionId}:${target.path}`
+}
+
+/**
+ * Serialize one file write behind any write already in flight for the same file.
+ * @param {string} key - file key.
+ * @param {() => Promise<object>} run - write operation.
+ * @returns {Promise<object>} the operation result.
+ */
+function serializeFileWrite(key, run) {
+  const previous = SAVE_QUEUES.get(key) ?? Promise.resolve()
+  const current = previous.catch(() => {}).then(run)
+  SAVE_QUEUES.set(key, current)
+  return current.finally(() => {
+    if (SAVE_QUEUES.get(key) === current) SAVE_QUEUES.delete(key)
+  })
+}
+
 /**
  * The empty editor state for one tab.
  * @returns {Record<string, unknown>} fresh state.
@@ -946,8 +975,8 @@ const CSS_TEXT = `
 .mde-table-handle-column { top: 0; transform: translateX(-50%); }
 .mde-table-append-row { left: -24px; bottom: 0; }
 .mde-table-append-column { right: -24px; top: 0; }
-.mde-table-hover-row > th, .mde-table-hover-row > td { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, var(--dsw-alias-bg-base)); }
-.mde-table-hover-col { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 9%, var(--dsw-alias-bg-base)); }
+.mde-table-hover-row > th, .mde-table-hover-row > td, .mde-table-hover-col { background: color-mix(in srgb, var(--dsw-alias-label-primary) 12%, var(--dsw-alias-bg-base)) !important; }
+.mde-table-hover-row > .mde-table-hover-cell, .mde-table-hover-cell { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 20%, var(--dsw-alias-bg-base)) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-brand-primary) 48%, transparent); }
 .mde-table-source-toggle { margin: 0 6px 0 0; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-secondary); border-radius: 4px; padding: 0 6px; font-size: 11px; line-height: 1.7; cursor: pointer; vertical-align: middle; }
 .mde-cm .mde-table { border-collapse: collapse; font-size: 13px; width: 100%; table-layout: auto; }
 .mde-cm .mde-table th, .mde-cm .mde-table td { border: 1px solid var(--dsw-alias-border-l1); padding: 8px 12px; min-width: 88px; height: auto; box-sizing: border-box; vertical-align: top; text-align: left; white-space: normal; line-height: 1.62; }
@@ -1703,14 +1732,15 @@ function renderTable(request) {
     hovered.column = column
     rowHandle.title = row === 0 ? '表头行固定；点击打开菜单' : '拖动调整行顺序；点击打开菜单'
     rowHandle.classList.toggle('mde-table-handle-static', row === 0)
-    for (const element of table.querySelectorAll('.mde-table-hover-row, .mde-table-hover-col')) {
-      element.classList.remove('mde-table-hover-row', 'mde-table-hover-col')
+    for (const element of table.querySelectorAll('.mde-table-hover-row, .mde-table-hover-col, .mde-table-hover-cell')) {
+      element.classList.remove('mde-table-hover-row', 'mde-table-hover-col', 'mde-table-hover-cell')
     }
     const tr = cell.parentElement
     if (tr !== null) tr.classList.add('mde-table-hover-row')
     for (const element of table.querySelectorAll(`[data-column="${column}"]`)) {
       element.classList.add('mde-table-hover-col')
     }
+    cell.classList.add('mde-table-hover-cell')
     const wrapRect = wrapper.getBoundingClientRect()
     if (tr !== null) {
       const trRect = tr.getBoundingClientRect()
@@ -1785,8 +1815,8 @@ function renderTable(request) {
     dragState.handle = kind === 'row' ? rowHandle : colHandle
     wrapper.classList.add('mde-table-dragging', kind === 'row' ? 'mde-table-drag-axis-row' : 'mde-table-drag-axis-column')
     dragState.handle.classList.add('mde-table-handle-dragging')
-    for (const element of table.querySelectorAll('.mde-table-hover-row, .mde-table-hover-col')) {
-      element.classList.remove('mde-table-hover-row', 'mde-table-hover-col')
+    for (const element of table.querySelectorAll('.mde-table-hover-row, .mde-table-hover-col, .mde-table-hover-cell')) {
+      element.classList.remove('mde-table-hover-row', 'mde-table-hover-col', 'mde-table-hover-cell')
     }
     markDragAxis(kind, source, 'mde-table-drag-source')
     if (typeof event.pointerId === 'number') {
@@ -1888,8 +1918,8 @@ function renderTable(request) {
     highlight(cell)
   })
   wrapper.addEventListener('mouseleave', () => {
-    for (const element of table.querySelectorAll('.mde-table-hover-row, .mde-table-hover-col')) {
-      element.classList.remove('mde-table-hover-row', 'mde-table-hover-col')
+    for (const element of table.querySelectorAll('.mde-table-hover-row, .mde-table-hover-col, .mde-table-hover-cell')) {
+      element.classList.remove('mde-table-hover-row', 'mde-table-hover-col', 'mde-table-hover-cell')
     }
   })
   return wrapper
@@ -5124,6 +5154,7 @@ export function EditorBody(props) {
     try {
       const disk = await readDiskWithRetry(ctrl.signal)
       if (ctrl.signal.aborted) return
+      SHARED_VERSIONS.set(fileKeyOf(current), { version: disk.version, savedText: disk.text })
       const key = draftKey(current)
       const draft = options?.restoreDraft === true ? readDraft(key) : undefined
       const restore = draft !== undefined && (draft.text !== disk.text || draft.eol !== disk.eol || draft.bom !== disk.bom)
@@ -5241,7 +5272,25 @@ export function EditorBody(props) {
       const disk = await readDisk(signal)
       if (!mounted.current) return
       const snap = stateRef.current
+      const key = fileKeyOf(current)
+      if (disk.text === snap.text) {
+        SHARED_VERSIONS.set(key, { version: disk.version, savedText: disk.text })
+        patch({
+          baseVersion: disk.version,
+          savedText: disk.text,
+          bytes: disk.bytes,
+          dirty: false,
+          conflict: false,
+          conflictKind: 'external',
+          externalText: null,
+          externalVersion: null,
+          notice: t('external.loaded'),
+        })
+        contentRef.current.loaded(disk.version)
+        return
+      }
       if (disk.text === snap.savedText) {
+        SHARED_VERSIONS.set(key, { version: disk.version, savedText: disk.text })
         patch({
           baseVersion: disk.version,
           bytes: disk.bytes,
@@ -5250,6 +5299,7 @@ export function EditorBody(props) {
         return
       }
       if (!snap.dirty) {
+        SHARED_VERSIONS.set(key, { version: disk.version, savedText: disk.text })
         patch({
           text: disk.text,
           savedText: disk.text,
@@ -5353,19 +5403,27 @@ export function EditorBody(props) {
     const text = snap.text
     const diskText = encodeForDisk(text, snap.eol, snap.bom)
     const diskBytes = new TextEncoder().encode(diskText).byteLength
+    const key = fileKeyOf(current)
+    const shared = SHARED_VERSIONS.get(key)
+    const baseVersion = shared !== undefined && shared.savedText === snap.savedText
+      ? shared.version
+      : snap.baseVersion
     lastAttemptAt.current = Date.now()
     patch({ saving: true, message: '' })
     try {
-      const result = await runtime.saveFile({
+      const result = await serializeFileWrite(key, () => runtime.saveFile({
         sessionId: current.sessionId,
         path: current.path,
         text: diskText,
-        baseVersion: snap.baseVersion,
+        baseVersion,
+        baseHash: textFingerprint(snap.savedText),
+        contentHash: textFingerprint(text),
         force,
-      })
+      }))
       if (result.ok) {
         const latest = stateRef.current
         const stillDirty = latest.text !== text
+        SHARED_VERSIONS.set(key, { version: result.version, savedText: text })
         patch({
           saving: false,
           baseVersion: result.version,
@@ -5387,7 +5445,32 @@ export function EditorBody(props) {
       }
       if (result.status === 409 && result.code === 'stale') {
         const disk = await readDisk(readAbort.current?.signal)
+        if (disk.text === text) {
+          const latest = stateRef.current
+          SHARED_VERSIONS.set(key, { version: disk.version, savedText: disk.text })
+          patch({
+            saving: false,
+            baseVersion: disk.version,
+            savedText: disk.text,
+            dirty: latest.text !== text,
+            conflict: false,
+            conflictKind: 'external',
+            externalText: null,
+            externalVersion: null,
+            savedAt: Date.now(),
+            notice: t('external.loaded'),
+            message: '',
+          })
+          if (latest.text === text) {
+            clearDraft(draftKey(current))
+            contentRef.current.loaded(disk.version)
+          } else if (latest.text !== undefined) {
+            persistDraft({ text: latest.text, eol: latest.eol, bom: latest.bom, baseVersion: disk.version })
+          }
+          return
+        }
         if (disk.text === snap.savedText) {
+          SHARED_VERSIONS.set(key, { version: disk.version, savedText: disk.text })
           patch({ baseVersion: disk.version })
           if (retries < MAX_STALE_RETRIES) {
             patch({ saving: false })

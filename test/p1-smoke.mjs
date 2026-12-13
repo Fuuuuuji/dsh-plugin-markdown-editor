@@ -2526,7 +2526,7 @@ const hostCtx = {
   sandboxPolicy: { workspaceRoot: '/tmp/ws', resolve() { return { mode: 'workspace-write', workspaceRoot: '/tmp/ws' } } },
   fs: {
     async resolve(path) { return { targetKey: path, displayPath: path } },
-    async stat(target) { return { type: target.targetKey.endsWith('folder') ? 'directory' : 'file' } },
+    async stat(target) { return { type: target.targetKey.endsWith('folder') ? 'directory' : 'file', version: hostBodies.currentVersion ?? 'v9' } },
     processPath(target) { return target.targetKey },
     contains(root, child) {
       if (hostBodies.outside === true && child.targetKey.includes('outside')) return false
@@ -2535,6 +2535,7 @@ const hostCtx = {
     },
     async writeText(target, text, intent, signal, policy) {
       if (hostBodies.fail === 'stale') {
+        if (hostBodies.staleOnce === true) hostBodies.fail = ''
         const error = new Error('stale')
         error.code = 'FS_STALE_VERSION'
         throw error
@@ -2542,6 +2543,7 @@ const hostCtx = {
       calls.push({ target: target.targetKey, text, intent, policy })
       return { operation: 'update', version: 'v2' }
     },
+    async readText() { return hostBodies.diskText ?? '' },
     async writeBytes(target, bytes, intent, signal, policy) {
       assetCalls.push({ target: target.targetKey, bytes, intent, policy })
       return { operation: 'create', version: 'v1' }
@@ -2606,6 +2608,39 @@ assert.equal((await post({ sessionId: 'sess-1', path: 'n/a.md', text: 'x', baseV
 assert.equal(calls.at(-1).intent, undefined)
 hostBodies.fail = 'stale'
 assert.equal((await post({ sessionId: 'sess-1', path: 'n/a.md', text: 'x', baseVersion: 'v1' })).status, 409)
+const contentFingerprint = (text) => {
+  let hash = 2166136261
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `${(hash >>> 0).toString(36)}:${text.length}`
+}
+hostBodies.fail = 'stale'
+hostBodies.staleOnce = true
+hostBodies.diskText = '# x'
+hostBodies.currentVersion = 'v9'
+const unchangedSave = await post({
+  sessionId: 'sess-1', path: 'n/a.md', text: '# x', baseVersion: 'v1',
+  baseHash: contentFingerprint('# x'), contentHash: contentFingerprint('# x'),
+})
+assert.equal(unchangedSave.status, 200, 'a version-only change with identical content is accepted')
+assert.equal(unchangedSave.body.version, 'v9')
+hostBodies.fail = 'stale'
+hostBodies.staleOnce = true
+const rebasedSave = await post({
+  sessionId: 'sess-1', path: 'n/a.md', text: '# y', baseVersion: 'v1',
+  baseHash: contentFingerprint('# x'), contentHash: contentFingerprint('# y'),
+})
+assert.equal(rebasedSave.status, 200, 'a metadata-only version change is rebased and written')
+assert.deepEqual(calls.at(-1).intent, { kind: 'replaceIfVersion', version: 'v9' })
+hostBodies.fail = 'stale'
+hostBodies.diskText = '# external'
+const realConflict = await post({
+  sessionId: 'sess-1', path: 'n/a.md', text: '# y', baseVersion: 'v1',
+  baseHash: contentFingerprint('# x'), contentHash: contentFingerprint('# y'),
+})
+assert.equal(realConflict.status, 409, 'a genuine external edit still conflicts')
 assert.equal((await post({ sessionId: 'nope', path: 'a', text: 'x', baseVersion: 'v1' })).status, 404)
 assert.equal((await post({ sessionId: 'sess-1', path: '', text: 'x' })).status, 400)
 assert.equal((await post({ sessionId: 'sess-1', path: '', text: 'x' })).status, 400)
