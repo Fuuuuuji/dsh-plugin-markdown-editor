@@ -378,25 +378,22 @@ function imageUrl(absolutePath, destination) {
   return `api/file?path=${encodeURIComponent(resolved)}`
 }
 
-/** Clipboard and drop image types the asset route accepts. */
-const UPLOADABLE_IMAGE = /^image\/(?:png|jpe?g|gif|webp|avif)$/iu
-
 /**
- * Collect image files from one clipboard or drop transfer.
+ * Collect files from one clipboard or drop transfer.
  * @param {DataTransfer | null | undefined} transfer - the event transfer.
- * @returns {File[]} image files, in transfer order.
+ * @returns {File[]} files, in transfer order.
  */
-function imageFilesOf(transfer) {
+function filesOf(transfer) {
   if (transfer === null || transfer === undefined) return []
   const files = []
   for (const file of Array.from(transfer.files ?? [])) {
-    if (file instanceof File && UPLOADABLE_IMAGE.test(file.type)) files.push(file)
+    if (file instanceof File && file.size > 0) files.push(file)
   }
   if (files.length > 0) return files
   for (const item of Array.from(transfer.items ?? [])) {
-    if (item.kind !== 'file' || !UPLOADABLE_IMAGE.test(item.type)) continue
+    if (item.kind !== 'file') continue
     const file = item.getAsFile()
-    if (file !== null) files.push(file)
+    if (file !== null && file.size > 0) files.push(file)
   }
   return files
 }
@@ -435,6 +432,26 @@ function insertImageMarkdown(view, at, path, alt) {
 }
 
 /**
+ * Insert one uploaded non-image file link on its own line.
+ * @param {EditorView} view - editor view.
+ * @param {number} at - insertion position.
+ * @param {string} path - document-relative file path.
+ * @param {string} label - link label.
+ * @returns {number} cursor after the inserted Markdown.
+ */
+function insertFileMarkdown(view, at, path, label) {
+  const doc = view.state.doc
+  const pos = Math.max(0, Math.min(at, doc.length))
+  const line = doc.lineAt(pos)
+  const prefix = pos > line.from ? '\n' : ''
+  const suffix = pos < line.to ? '\n' : ''
+  const safeLabel = String(label ?? '').replace(/[\[\]\r\n]+/gu, ' ').trim() || '文件'
+  const snippet = `${prefix}[${safeLabel}](${path})${suffix}`
+  view.dispatch({ changes: { from: pos, to: pos, insert: snippet }, selection: { anchor: pos + snippet.length } })
+  return pos + snippet.length
+}
+
+/**
  * A readable alt label for one pasted/dropped image.
  * @param {File} file - source file.
  * @returns {string} alt text.
@@ -442,6 +459,19 @@ function insertImageMarkdown(view, at, path, alt) {
 function imageAltOf(file) {
   const stem = String(file.name ?? '').replace(/\.[^.]*$/u, '').replace(/[[\]\r\n]+/gu, ' ').trim()
   return stem.length > 0 ? stem : '图片'
+}
+
+/**
+ * Filename-safe extension of one picked file, preserving archive/document
+ * suffixes for the Host asset route.
+ * @param {File} file - selected file.
+ * @returns {string} `.ext`, or `.bin` when the name has no usable extension.
+ */
+function fileExtensionOf(file) {
+  const name = String(file.name ?? '')
+  const dot = name.lastIndexOf('.')
+  const extension = dot < 0 ? '' : name.slice(dot).toLowerCase().replace(/[^.a-z0-9]/gu, '')
+  return /^\.[a-z0-9]{1,12}$/u.test(extension) ? extension : '.bin'
 }
 
 /**
@@ -492,6 +522,34 @@ function localFilePath(destination) {
   } catch {
     return undefined
   }
+}
+
+/**
+ * Find the next `<document>_<n>` sequence in the sibling assets directory.
+ * @param {{ listDirectory?: Function }} runtime - editor runtime.
+ * @param {{ sessionId: string, path: string }} target - document coordinates.
+ * @param {string} stem - document stem.
+ * @returns {Promise<number>} the next 1-based sequence.
+ */
+async function nextAssetSequence(runtime, target, stem) {
+  if (typeof runtime.listDirectory !== 'function') return 1
+  const parts = splitPath(target.path)
+  let listing
+  try {
+    listing = await runtime.listDirectory(target.sessionId, joinPath(parts.dir, 'assets'))
+  } catch {
+    return 1
+  }
+  const entries = Array.isArray(listing?.entries) ? listing.entries : []
+  const prefix = `${stem}_`
+  const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(\\d+)(?:\\.[^.]+)?$`, 'u')
+  let next = 1
+  for (const entry of entries) {
+    if (typeof entry?.name !== 'string') continue
+    const match = pattern.exec(entry.name)
+    if (match !== null) next = Math.max(next, Number(match[1]) + 1)
+  }
+  return next
 }
 
 /**
@@ -695,6 +753,7 @@ const CSS_TEXT = `
 .mde-meta { font-variant-numeric: tabular-nums; }
 .mde-spacer { flex: 1 1 auto; }
 .mde-fmt { padding: 1px 6px; line-height: 1.4; }
+.mde-file-input { display: none; }
 .mde-btn { border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 .mde-btn:disabled { opacity: 0.45; cursor: default; }
 .mde-status[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
@@ -3642,17 +3701,19 @@ function ImageLightbox(props) {
 }
 
 /**
- * Small editor for one image's alt text and destination, opened by a double
- * click on the rendered image.
+ * Small editor for one image's or file's label and Markdown destination,
+ * opened by a double click on the rendered image or file card.
  * @param {object} props - `{ editor, onFinish, onCancel }`.
  * @returns {import('react').ReactNode} the floating editor.
  */
 function ImageLinkEditor(props) {
   const { editor, onFinish, onCancel } = props
-  const [alt, setAlt] = useState(editor.alt ?? '')
-  const [url, setUrl] = useState(editor.src ?? '')
+  const [alt, setAlt] = useState(editor.alt ?? editor.label ?? '')
+  const [url, setUrl] = useState(editor.destination ?? editor.src ?? '')
   const urlRef = useRef(null)
   const finishedRef = useRef(false)
+  const isFile = editor.kind === 'file'
+  const fileName = String(url).replace(/[?#].*$/u, '').split('/').pop() ?? ''
   useEffect(() => {
     const input = urlRef.current
     if (input !== null) {
@@ -3679,10 +3740,13 @@ function ImageLinkEditor(props) {
     },
   },
   h('div', { className: 'mde-field-row' },
-    h('span', { className: 'mde-field-label' }, '替代文字'),
+    h('span', { className: 'mde-field-label' }, '文件名'),
+    h('input', { className: 'mde-field mde-image-editor-input', value: fileName, readOnly: true, tabIndex: -1 })),
+  h('div', { className: 'mde-field-row' },
+    h('span', { className: 'mde-field-label' }, isFile ? '链接文字' : '替代文字'),
     h('input', { className: 'mde-field mde-image-editor-input', value: alt, onChange: (event) => { setAlt(event.target.value) }, onKeyDown, spellCheck: false })),
   h('div', { className: 'mde-field-row' },
-    h('span', { className: 'mde-field-label' }, '链接地址'),
+    h('span', { className: 'mde-field-label' }, 'Markdown 链接'),
     h('input', { ref: urlRef, className: 'mde-field mde-image-editor-input', value: url, onChange: (event) => { setUrl(event.target.value) }, onKeyDown, spellCheck: false })),
   h(PopoverActions, null,
     h('button', { className: 'mde-btn', type: 'button', onClick: onCancel }, '取消'),
@@ -3710,6 +3774,30 @@ function commitImageLink(view, from, to, alt, url) {
   const safeAlt = String(alt ?? '').replace(/[\r\n]+/gu, ' ').trim()
   const safeUrl = String(url ?? '').trim() || 'url'
   view.dispatch({ changes: { from: range.from, to: range.to, insert: `![${safeAlt}](${safeUrl})` } })
+  return true
+}
+
+/**
+ * Rewrite one Markdown file link's label and destination.
+ * @param {EditorView} view - editor view.
+ * @param {number} from - link start.
+ * @param {number} to - link end.
+ * @param {string} label - new link label.
+ * @param {string} url - new destination.
+ * @returns {boolean} whether the change was dispatched.
+ */
+function commitFileLink(view, from, to, label, url) {
+  const state = view.state
+  let range = { from, to }
+  if (!state.sliceDoc(from, to).startsWith('[')) {
+    let node = syntaxTree(state).resolveInner(Math.min(Math.max(from, 0), state.doc.length), 1)
+    while (node !== null && node.name !== 'Link') node = node.parent
+    if (node === null) return false
+    range = { from: node.from, to: node.to }
+  }
+  const safeLabel = String(label ?? '').replace(/[\r\n]+/gu, ' ').trim()
+  const safeUrl = String(url ?? '').trim() || 'file'
+  view.dispatch({ changes: { from: range.from, to: range.to, insert: `[${safeLabel}](${safeUrl})` } })
   return true
 }
 
@@ -4092,7 +4180,7 @@ function TableCellEditorOverlay(props) {
  * @returns {import('react').ReactNode} the host element.
  */
 function EditorSurface(props) {
-  const { initialText, wrap, replaceToken, externalTextRef, onChange, onSave, absolutePath, openUrl, onViewReady, extras, loadChunk, menuBridge, documentKey, onImportImages } = props
+  const { initialText, wrap, replaceToken, externalTextRef, onChange, onSave, absolutePath, openUrl, onViewReady, extras, loadChunk, menuBridge, documentKey, onImportFiles } = props
   const hostRef = useRef(null)
   const viewRef = useRef(null)
   const liveRef = useRef(null)
@@ -4348,7 +4436,14 @@ function EditorSurface(props) {
   const openImageEditor = useCallback((payload) => {
     setImagePreview(null)
     setSelectionBar(null)
-    setImageEditor({ ...payload, key: `${payload.from}:${payload.to}` })
+    setImageEditor({ ...payload, kind: 'image', key: `${payload.from}:${payload.to}` })
+  }, [])
+
+  /** Open the same link editor for a rendered file card. */
+  const openFileEditor = useCallback((payload) => {
+    setImagePreview(null)
+    setSelectionBar(null)
+    setImageEditor({ ...payload, kind: 'file', key: `${payload.from}:${payload.to}` })
   }, [])
 
   /** Save one image's alt text and destination into the document. */
@@ -4356,7 +4451,8 @@ function EditorSurface(props) {
     const editor = imageEditorRef.current
     const view = viewRef.current
     if (editor !== null && view !== null) {
-      commitImageLink(view, editor.from, editor.to, payload.alt, payload.url)
+      if (editor.kind === 'file') commitFileLink(view, editor.from, editor.to, payload.alt, payload.url)
+      else commitImageLink(view, editor.from, editor.to, payload.alt, payload.url)
     }
     setImageEditor(null)
   }, [])
@@ -4384,8 +4480,8 @@ function EditorSurface(props) {
     }, { x: payload.x, y: payload.y })
   }, [closeCellEditor])
 
-  const latest = useRef({ onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportImages, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } })
-  latest.current = { onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportImages, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } }
+  const latest = useRef({ onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } })
+  latest.current = { onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } }
 
   // Route menu actions back into this surface's CodeMirror view. The map holds
   // every open tab, so the shared menu bridge can dispatch to the right one.
@@ -4415,6 +4511,7 @@ function EditorSurface(props) {
       // through the renderer context below.
       onImageOpen: (payload) => latest.current.onImageOpen?.(payload),
       onImageEdit: (payload) => latest.current.onImageEdit?.(payload),
+      onFileEdit: (payload) => latest.current.onFileEdit?.(payload),
       onFootnoteOpen: (payload) => latest.current.onFootnoteOpen?.(payload),
       onFootnoteClose: () => latest.current.onFootnoteClose?.(),
       onFootnoteEdit: (payload) => latest.current.onFootnoteEdit?.(payload),
@@ -4522,25 +4619,25 @@ function EditorSurface(props) {
               return false
             },
             paste: (event, view) => {
-              const files = imageFilesOf(event.clipboardData)
-              if (files.length === 0 || typeof latest.current.onImportImages !== 'function') return false
+              const files = filesOf(event.clipboardData)
+              if (files.length === 0 || typeof latest.current.onImportFiles !== 'function') return false
               event.preventDefault()
-              void latest.current.onImportImages(files, view, view.state.selection.main.from)
+              void latest.current.onImportFiles(files, view, view.state.selection.main.from)
               return true
             },
             dragover: (event) => {
-              const files = imageFilesOf(event.dataTransfer)
+              const files = filesOf(event.dataTransfer)
               if (files.length === 0) return false
               event.preventDefault()
               if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'copy'
               return true
             },
             drop: (event, view) => {
-              const files = imageFilesOf(event.dataTransfer)
-              if (files.length === 0 || typeof latest.current.onImportImages !== 'function') return false
+              const files = filesOf(event.dataTransfer)
+              if (files.length === 0 || typeof latest.current.onImportFiles !== 'function') return false
               event.preventDefault()
               const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.from
-              void latest.current.onImportImages(files, view, pos)
+              void latest.current.onImportFiles(files, view, pos)
               return true
             },
           }),
@@ -4697,7 +4794,7 @@ function EditorSurface(props) {
           ? () => {
             const edit = imagePreview
             setImagePreview(null)
-            setImageEditor({ from: edit.from, to: edit.to, src: edit.src, alt: edit.alt, rect: edit.rect, key: `${edit.from}:${edit.to}` })
+            setImageEditor({ from: edit.from, to: edit.to, destination: edit.destination, src: edit.src, alt: edit.alt, rect: edit.rect, key: `${edit.from}:${edit.to}` })
           }
           : undefined,
       })
@@ -4740,6 +4837,7 @@ export function EditorBody(props) {
   const externalTextRef = useRef('')
   const cmViewRef = useRef(null)
   const [organizing, setOrganizing] = useState(false)
+  const fileInputRef = useRef(null)
 
   const target = useMemo(() => {
     const parsed = parseSessionAddress(resourceAddress)
@@ -5238,22 +5336,33 @@ export function EditorBody(props) {
    * @param {number} at - insertion position.
    * @returns {Promise<void>} completion.
    */
-  const importImages = useCallback(async (files, view, at) => {
+  const importFiles = useCallback(async (files, view, at) => {
     const current = targetRef.current
     if (current === undefined || typeof runtime.saveAsset !== 'function') return
+    const stem = assetStemForDocument(current.path)
+    let sequence = await nextAssetSequence(runtime, current, stem)
     let cursor = at
     try {
       for (const file of files) {
-        if (file.size > 16 * 1024 * 1024) throw new Error('image exceeds 16 MB')
+        if (file.size > 16 * 1024 * 1024) throw new Error('file exceeds 16 MB')
         const buffer = await file.arrayBuffer()
-        const result = await runtime.saveAsset({
-          sessionId: current.sessionId,
-          documentPath: current.path,
-          fileName: file.name,
-          data: bytesToBase64(new Uint8Array(buffer)),
-        })
-        if (!result.ok) throw new Error(result.code ?? String(result.status ?? 'upload failed'))
-        cursor = insertImageMarkdown(view, cursor, result.path, imageAltOf(file))
+        let result
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          result = await runtime.saveAsset({
+            sessionId: current.sessionId,
+            documentPath: current.path,
+            fileName: `${stem}_${sequence}${fileExtensionOf(file)}`,
+            exactName: true,
+            data: bytesToBase64(new Uint8Array(buffer)),
+          })
+          if (result.ok || result.code !== 'exists') break
+          sequence += 1
+        }
+        if (!result?.ok) throw new Error(result?.code ?? String(result?.status ?? 'upload failed'))
+        sequence += 1
+        cursor = result.image === true
+          ? insertImageMarkdown(view, cursor, result.path, imageAltOf(file))
+          : insertFileMarkdown(view, cursor, result.path, file.name)
       }
       patch({ message: '', notice: t('image.saved') })
       view.focus()
@@ -5263,8 +5372,22 @@ export function EditorBody(props) {
   }, [patch, runtime, t])
 
   /**
-   * Move the document's local images into its assets directory, rename them in
-   * appearance order, and rewrite their Markdown links in one transaction.
+   * Import files selected from the header picker with ordered asset names.
+   * @param {Event} event - input change event.
+   * @returns {void}
+   */
+  const onFileInput = useCallback((event) => {
+    const input = event.target
+    const files = Array.from(input.files ?? []).filter((file) => file.size > 0)
+    input.value = ''
+    const view = cmViewRef.current
+    if (files.length === 0 || view === null) return
+    void importFiles(files, view, view.state.selection.main.from)
+  }, [importFiles])
+
+  /**
+   * Move the document's local images and files into its assets directory,
+   * rename them in appearance order, and rewrite their links in one transaction.
    * @returns {Promise<void>} completion.
    */
   const organizeImages = useCallback(async () => {
@@ -5278,6 +5401,7 @@ export function EditorBody(props) {
       const replacements = []
       const failures = []
       let sequence = 1
+      let outsideAsked = false
       for (const occurrence of collectDocumentFiles(view.state.doc.toString())) {
         const source = localFilePath(occurrence.destination)
         if (source === undefined) continue
@@ -5293,6 +5417,19 @@ export function EditorBody(props) {
             })
             if (result.ok || result.code !== 'exists') break
             sequence += 1
+          }
+          if (!result?.ok && result.code === 'denied' && !outsideAsked) {
+            outsideAsked = true
+            if (typeof globalThis.confirm === 'function' && globalThis.confirm(t('image.outsideConfirm')) === true) {
+              result = await runtime.moveAsset({
+                sessionId: current.sessionId,
+                documentPath: current.path,
+                sourcePath: source,
+                fileName: `${stem}_${sequence}`,
+                exactName: true,
+                allowOutsideSource: true,
+              })
+            }
           }
           if (!result?.ok) {
             failures.push({ source, code: result?.code, message: result?.message })
@@ -5464,6 +5601,18 @@ export function EditorBody(props) {
       h('span', { className: 'mde-badge' }, t('viewer.label')),
       h('span', { className: 'mde-meta' }, `${state.text.length} ${t('conflict.chars')}`),
       h('span', { className: 'mde-spacer' }),
+      h('input', {
+        ref: fileInputRef,
+        className: 'mde-file-input',
+        type: 'file',
+        multiple: true,
+        onChange: onFileInput,
+      }),
+      h('button', {
+        className: 'mde-btn',
+        type: 'button',
+        onClick: () => { fileInputRef.current?.click() },
+      }, t('file.insert')),
       h('button', {
         className: 'mde-btn',
         type: 'button',
@@ -5512,7 +5661,7 @@ export function EditorBody(props) {
         loadChunk,
         menuBridge,
         documentKey: tab.id,
-        onImportImages: importImages,
+        onImportFiles: importFiles,
         onViewReady: (view) => { cmViewRef.current = view; onEditorView?.(view) },
       }))
 }
@@ -5542,6 +5691,7 @@ export const __internals = {
   renderTable,
   decodeCellValue,
   commitImageLink,
+  commitFileLink,
   SelectionToolbar,
   OutlineRail,
   collectHeadings,

@@ -101,6 +101,7 @@ root.render(React.createElement(EditorBody, {
     'conflict.chars': '字',
     'save.manual': '保存',
     'image.organize': '路径整理',
+    'file.insert': '插入文件',
     'status.ready': '就绪',
     'status.reading': '读取中…',
     'status.saved': '已保存',

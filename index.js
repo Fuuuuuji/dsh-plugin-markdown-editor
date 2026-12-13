@@ -18,8 +18,8 @@
  *
  * Route: POST /api/markdown-editor.asset
  *   body: { sessionId, documentPath, fileName, data (base64) } for a new image,
- *         or { sessionId, documentPath, fileName, sourcePath, exactName } to
- *         move any workspace file beside the document.
+ *         or { sessionId, documentPath, fileName, sourcePath, exactName,
+ *         allowOutsideSource? } to move any file beside the document.
  *   200:  { ok: true, path: 'assets/<name>', name, bytes?, moved }
  *   403:  { code: 'denied' }           document/assets outside the workspace
  *   404:  { code: 'missing' }          session not found
@@ -42,6 +42,12 @@ const ASSET_PATH = '/api/markdown-editor.asset'
 const MAX_TEXT_BYTES = 4 * 1024 * 1024
 /** Largest decoded image this route will write beside a document. */
 const MAX_ASSET_BYTES = 16 * 1024 * 1024
+/** File extensions accepted for non-image pasted/dropped attachments. */
+const ATTACHMENT_EXTENSIONS = new Set([
+  'zip', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'txt', 'json',
+  'md', 'markdown', 'rtf', 'odt', 'ods', 'odp', 'tar', 'gz', 'tgz', '7z', 'rar',
+  'mp3', 'wav', 'm4a', 'mp4', 'mov', 'webm', 'ogg', 'svg', 'eps', 'ai', 'psd', 'fig', 'sketch', 'bin',
+])
 
 /**
  * Register the save route for the plugin's lifetime.
@@ -188,6 +194,8 @@ function imageExtension(bytes) {
     const brand = Buffer.from(bytes.subarray(8, 12)).toString('ascii')
     if (brand === 'avif' || brand === 'avis') return 'avif'
   }
+  const head = Buffer.from(bytes.subarray(0, Math.min(bytes.length, 512))).toString('utf8').trimStart()
+  if (head.startsWith('<svg') || (/^<\?xml/u.test(head) && /<svg[\s>]/u.test(head))) return 'svg'
   return undefined
 }
 
@@ -224,7 +232,7 @@ async function saveAsset(ctx, request) {
   if (typeof body !== 'object' || body === null) {
     return json(400, { code: 'bad-request', message: 'expected a JSON object' })
   }
-  const { sessionId, documentPath, fileName, data, exactName, sourcePath } = body
+  const { sessionId, documentPath, fileName, data, exactName, sourcePath, allowOutsideSource } = body
   const hasSource = typeof sourcePath === 'string' && sourcePath.length > 0
   if (typeof sessionId !== 'string' || sessionId.length === 0
     || typeof documentPath !== 'string' || documentPath.length === 0) {
@@ -241,6 +249,9 @@ async function saveAsset(ctx, request) {
   }
   if (exactName !== undefined && typeof exactName !== 'boolean') {
     return json(400, { code: 'bad-request', message: 'exactName must be a boolean' })
+  }
+  if (allowOutsideSource !== undefined && typeof allowOutsideSource !== 'boolean') {
+    return json(400, { code: 'bad-request', message: 'allowOutsideSource must be a boolean' })
   }
 
   const session = ctx.sessions.get(sessionId)
@@ -263,7 +274,9 @@ async function saveAsset(ctx, request) {
         return json(400, { code: 'bad-request', message: 'source moves require exactName' })
       }
       const sourceTarget = await ctx.fs.resolve(sourcePath, { cwd: documentDirectory, signal })
-      if (sourceTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, sourceTarget)) {
+      if (allowOutsideSource !== true
+        && sourceTarget.targetKey !== root.targetKey
+        && !ctx.fs.contains(root, sourceTarget)) {
         return json(403, { code: 'denied', message: 'source file is outside the workspace root' })
       }
       const extension = extname(ctx.fs.processPath(sourceTarget)).toLowerCase().replace(/[^.a-z0-9]/gu, '').slice(0, 16)
@@ -279,7 +292,7 @@ async function saveAsset(ctx, request) {
       try {
         const outcome = await ctx.fs.moveFile(sourceTarget, assetTarget, {
           expectedDestination: { kind: 'createIfAbsent' },
-        }, signal, sandboxPolicy)
+        }, signal, allowOutsideSource === true ? undefined : sandboxPolicy)
         return json(200, { ok: true, path: relativePath, name, moved: outcome.sourceDeleted !== false })
       } catch (error) {
         const collision = typeof error === 'object' && error !== null
@@ -298,12 +311,15 @@ async function saveAsset(ctx, request) {
     if (bytes.length > MAX_ASSET_BYTES) {
       return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
     }
-    const extension = imageExtension(bytes)
-    if (extension === undefined) {
-      return json(415, { code: 'unsupported', message: 'supported images are PNG, JPEG, GIF, WebP and AVIF' })
+    const imageExtensionValue = imageExtension(bytes)
+    const originalExtension = extname(String(fileName ?? '')).toLowerCase().replace(/[^.a-z0-9]/gu, '').slice(0, 16)
+    if (imageExtensionValue === undefined
+      && !ATTACHMENT_EXTENSIONS.has(originalExtension.replace(/^\./u, ''))) {
+      return json(415, { code: 'unsupported', message: 'unsupported attachment type' })
     }
+    const extension = imageExtensionValue === undefined ? originalExtension : `.${imageExtensionValue}`
     const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 10)
-    const name = exactName === true ? `${stem}.${extension}` : `${stem}-${digest}.${extension}`
+    const name = exactName === true ? `${stem}${extension}` : `${stem}-${digest}${extension}`
     const relativePath = `assets/${name}`
     const assetTarget = await ctx.fs.resolve(join(documentDirectory, 'assets', name), { signal })
     if (assetTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, assetTarget)) {
@@ -319,7 +335,14 @@ async function saveAsset(ctx, request) {
       }
       if (!collision) throw error
     }
-    return json(200, { ok: true, path: relativePath, name, bytes: bytes.length, moved: false })
+    return json(200, {
+      ok: true,
+      path: relativePath,
+      name,
+      bytes: bytes.length,
+      moved: false,
+      image: imageExtensionValue !== undefined,
+    })
   } catch (error) {
     const failure = failureOf(error)
     return json(failure.status, { code: failure.code, message: failure.message })

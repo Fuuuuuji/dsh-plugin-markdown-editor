@@ -37,10 +37,12 @@ English | [简体中文](README.zh-CN.md)
 - **WYSIWYG editing.** Headings, lists, tasks, quotes, bold, italic, underline, strikethrough, inline code, highlight, links, math and footnotes edit directly in the typeset view.
 - **Floating format bar.** Select text or place the cursor inside a format, heading or link: its source markers appear and the matching toolbar actions are active.
 - **Editable tables.** Edit cells, open row/column menus, change alignment, and drag rows or columns to reorder. A colored grid line marks the drop position.
-- **Path organization.** Use **路径整理** in the editor header to move the document's local images and attachments (SVG, ZIP, PDF, DOCX, etc.) into the sibling `assets/` directory, rename them `<document>_<n>` in appearance order, and rewrite their links. Remote links are left untouched; non-previewable files render as native file cards.
+- **Path organization.** Use **路径整理** in the editor header to move the document's local images and attachments (SVG, ZIP, PDF, DOCX, etc.) into the sibling `assets/` directory, rename them `<document>_<n>` in appearance order, and rewrite their links. Remote links are left untouched; if a file is outside the workspace, the editor asks for permission before moving it.
+- **Insert files.** Use **插入文件** or paste/drop an image or attachment; it is saved as `<document>_<n>.<ext>` under `assets/`. Non-previewable files render as native file cards.
 - **Heading outline.** A compact rail on the right shows the heading hierarchy and the current section; hover reveals a preview and clicking jumps to the heading.
 - **Autosave with conflict protection.** Changes save automatically through an authenticated Host route with version tokens. External edits produce a conflict prompt; BOM and CRLF are preserved.
 - **Rename-safe saves.** If a note is renamed outside DSH, the editor follows a unique renamed sibling; otherwise it preserves the buffer and lets you save it as a copy.
+- **Unified link editing.** Images and file cards share one editor that shows the current file name, label and Markdown destination, whether the file was just pasted, already in the note or produced by path organization.
 - **Native DSH visuals.** The editor uses DSH theme tokens for surfaces, borders, color and elevation, in light and dark themes.
 
 ## Screenshots
@@ -60,7 +62,8 @@ English | [简体中文](README.zh-CN.md)
 Local non-image links render as native file cards; their contents are not loaded into the editor:
 
 <p align="center">
-  <img src="docs/assets/file-card.png" width="70%" alt="A ZIP attachment rendered as a native DSH file card">
+  <img src="docs/assets/file-card.png" width="49%" alt="A ZIP attachment rendered as a native DSH file card">
+  <img src="docs/assets/file-link-editor.png" width="49%" alt="File link editor showing file name, label and Markdown destination">
 </p>
 
 Click any screenshot for the full-size image.
@@ -101,7 +104,7 @@ pnpm run build
 3. Select text or place the cursor inside a syntax unit to show its source and the format bar.
 4. Hover the right-edge heading rail for the outline; click a tick to jump.
 5. Choose **Code** in the viewer menu for raw Markdown.
-6. Use **路径整理** to move existing local images into `assets/` with ordered names, or paste/drop a new image.
+6. Use **插入文件** to add a new image or attachment, or **路径整理** to move existing local files into `assets/` with ordered names.
 
 ## Keyboard shortcuts
 

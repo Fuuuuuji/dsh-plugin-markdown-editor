@@ -39,15 +39,17 @@ class ImageWidget extends WidgetType {
    * @param {string} src - resolved image URL.
    * @param {string} alt - alt text.
    * @param {string} title - hover title.
+   * @param {string} destination - authored Markdown destination.
    * @param {number} from - image syntax start.
    * @param {number} to - image syntax end.
    * @param {object} env - live-preview environment with image callbacks.
    */
-  constructor(src, alt, title, from, to, env) {
+  constructor(src, alt, title, destination, from, to, env) {
     super()
     this.src = src
     this.alt = alt
     this.title = title
+    this.destination = destination
     this.from = from
     this.to = to
     this.env = env
@@ -61,6 +63,7 @@ class ImageWidget extends WidgetType {
    */
   eq(other) {
     return other.src === this.src && other.alt === this.alt && other.title === this.title
+      && other.destination === this.destination
       && other.from === this.from && other.to === this.to
   }
 
@@ -104,6 +107,7 @@ class ImageWidget extends WidgetType {
         this.env?.onImageOpen?.({
           src: this.src,
           alt: this.alt,
+          destination: this.destination,
           from: this.from,
           to: this.to,
           rect: rectOf(),
@@ -114,7 +118,14 @@ class ImageWidget extends WidgetType {
       event.preventDefault()
       event.stopPropagation()
       clearTimeout(this.timer)
-      this.env?.onImageEdit?.({ from: this.from, to: this.to, src: this.src, alt: this.alt, rect: rectOf() })
+      this.env?.onImageEdit?.({
+        from: this.from,
+        to: this.to,
+        src: this.src,
+        alt: this.alt,
+        destination: this.destination,
+        rect: rectOf(),
+      })
     })
     wrap.appendChild(img)
     return wrap
@@ -163,19 +174,29 @@ class FileWidget extends WidgetType {
    * @param {string} name - basename.
    * @param {string} extension - lower-case extension.
    * @param {string} label - original link label, used as a tooltip.
+   * @param {string} destination - authored Markdown destination.
+   * @param {number} from - link start.
+   * @param {number} to - link end.
+   * @param {object} env - live-preview environment.
    */
-  constructor(href, name, extension, label) {
+  constructor(href, name, extension, label, destination, from, to, env) {
     super()
     this.href = href
     this.name = name
     this.extension = extension
     this.label = label
+    this.destination = destination
+    this.from = from
+    this.to = to
+    this.env = env
+    this.timer = undefined
   }
 
   /** @param {FileWidget} other - another card. @returns {boolean} whether both cards match. */
   eq(other) {
     return other.href === this.href && other.name === this.name
       && other.extension === this.extension && other.label === this.label
+      && other.destination === this.destination && other.from === this.from && other.to === this.to
   }
 
   /** @returns {HTMLElement} the file card. */
@@ -192,15 +213,43 @@ class FileWidget extends WidgetType {
     name.className = 'mde-file-name'
     name.textContent = this.name
     wrap.append(icon, name)
-    const open = (event) => {
-      event.preventDefault()
-      event.stopPropagation()
+    const open = () => {
       if (this.href.length > 0) globalThis.open?.(this.href, '_blank', 'noopener,noreferrer')
     }
+    const onClick = (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.detail >= 2) {
+        clearTimeout(this.timer)
+        return
+      }
+      clearTimeout(this.timer)
+      this.timer = setTimeout(open, 300)
+    }
     wrap.addEventListener('mousedown', (event) => { event.preventDefault() })
-    wrap.addEventListener('click', open)
-    wrap.addEventListener('keydown', (event) => { if (event.key === 'Enter') open(event) })
+    wrap.addEventListener('click', onClick)
+    wrap.addEventListener('dblclick', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      clearTimeout(this.timer)
+      const rect = wrap.getBoundingClientRect()
+      this.env?.onFileEdit?.({
+        from: this.from,
+        to: this.to,
+        destination: this.destination,
+        label: this.label,
+        rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      })
+    })
+    wrap.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); open() }
+    })
     return wrap
+  }
+
+  /** @returns {void} clear the pending single-click timer. */
+  destroy() {
+    clearTimeout(this.timer)
   }
 
   /** @returns {boolean} let clicks through to the card itself. */
@@ -881,7 +930,7 @@ export function scanDocument(state, focused, env) {
               }
               const label = marks.length >= 2 ? doc.sliceString(marks[0].to, marks[1].from) : file.name
               ranges.push(Decoration.replace({
-                widget: new FileWidget(target, file.name, file.extension, label),
+                widget: new FileWidget(target, file.name, file.extension, label, href, node.from, node.to, env),
               }).range(node.from, node.to))
               return
             }
@@ -905,7 +954,7 @@ export function scanDocument(state, focused, env) {
             const target = env.resolveFile(destination)
             if (target !== undefined) {
               ranges.push(Decoration.replace({
-                widget: new FileWidget(target, file.name, file.extension, destination),
+                widget: new FileWidget(target, file.name, file.extension, destination, destination, node.from, node.to, env),
               }).range(node.from, node.to))
               return
             }
@@ -918,7 +967,9 @@ export function scanDocument(state, focused, env) {
             ? doc.sliceString(marks[0].to, marks[1].from)
             : destination
           const title = doc.sliceString(marks[0]?.to ?? node.from, marks[1]?.from ?? node.to)
-          ranges.push(Decoration.replace({ widget: new ImageWidget(source, alt, title === alt ? '' : '', node.from, node.to, env) }).range(node.from, node.to))
+          ranges.push(Decoration.replace({
+            widget: new ImageWidget(source, alt, title === alt ? '' : '', destination, node.from, node.to, env),
+          }).range(node.from, node.to))
           return
         }
         case 'TaskMarker': {

@@ -2,6 +2,19 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.7.0] - 2026-12-13
+
+### Added
+
+- Path organization asks for explicit permission before moving a file from outside the workspace, then retries with that one-time grant.
+- Header **插入文件** and paste/drop now accept images and arbitrary attachments; new files use ordered `<document>_<n>.<ext>` names and non-previewable types render as native file cards.
+- Images and file cards share one link editor with a read-only file name, an editable label and the authored Markdown link.
+- Newly pasted, existing and path-organized files all go through the same destination-based editing model.
+
+### Fixed
+
+- The image link editor now edits the authored relative destination instead of the resolved `api/file` URL.
+
 ## [2.6.1] - 2026-12-13
 
 ### Fixed

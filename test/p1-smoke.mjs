@@ -1013,16 +1013,19 @@ renderedImage.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, c
 await new Promise((resolve) => setTimeout(resolve, 360))
 assert.equal(imageCalls.open.length, openedBefore, 'double click cancels the delayed zoom')
 assert.equal(imageCalls.edit.length, 1, 'double click opens the image link editor')
+assert.equal(imageCalls.edit[0].destination, 'img.png', 'the image editor receives the authored destination')
 assert.equal(typeof imageCalls.edit[0].from, 'number')
 assert.ok(imageCalls.edit[0].to > imageCalls.edit[0].from)
 imageView.destroy()
 
 // Local file links render as native file cards instead of raw URLs.
+const fileEditCalls = []
 const fileLive = internals.createLivePreview({
   resolveImage: (destination) => `api/file?path=${destination}`,
   resolveFile: (destination) => `api/file?path=${destination}`,
   extras: mainExports.__internals.createExtraRegistry(),
   getRenderContext: () => ({ theme: 'default' }),
+  onFileEdit: (payload) => fileEditCalls.push(payload),
 })
 const fileHost = document.createElement('div')
 document.body.appendChild(fileHost)
@@ -1039,6 +1042,19 @@ assert.equal(fileCards.length, 2, 'file links and non-image image syntax render 
 assert.ok(fileCards[0].textContent.includes('data.zip'), 'the file card shows the basename')
 assert.ok(fileCards[0].textContent.includes('ZIP'), 'the file card shows the extension badge')
 assert.ok(!fileView.contentDOM.textContent.includes('other.md'), 'note links still render as links, not file cards')
+fileCards[0].dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 }))
+assert.equal(fileEditCalls.length, 1, 'double click edits the file link')
+assert.equal(fileEditCalls[0].destination, 'files/data.zip', 'the file editor receives the authored destination')
+const fileEditView = new internals.EditorView({
+  parent: document.createElement('div'),
+  state: internals.EditorState.create({
+    doc: '前 [资料包](files/data.zip) 后\n',
+    extensions: [internals.markdown({ base: internals.markdownLanguage, extensions: [internals.GFM] })],
+  }),
+})
+assert.ok(internals.commitFileLink(fileEditView, 2, 20, '附件', 'assets/风险与收益_2.zip'))
+assert.ok(fileEditView.state.doc.toString().includes('[附件](assets/风险与收益_2.zip)'), 'file link editing rewrites label and destination')
+fileEditView.destroy()
 fileView.destroy()
 
 // commitImageLink rewrites alt and destination in one transaction.
@@ -1067,7 +1083,10 @@ overlayRoot.render(React.createElement(internals.ImageLinkEditor, {
   onCancel: () => {},
 }))
 await new Promise((resolve) => setTimeout(resolve, 20))
-assert.equal(overlayHost.querySelectorAll('.mde-image-editor input').length, 2, 'image editor exposes alt and link inputs')
+const editorInputs = overlayHost.querySelectorAll('.mde-image-editor input')
+assert.equal(editorInputs.length, 3, 'link editor exposes file name, label and link inputs')
+assert.equal(editorInputs[0].value, 'old.png', 'the file-name field shows the current basename')
+assert.equal(editorInputs[2].value, 'old.png', 'the link field shows the authored destination')
 assert.ok(overlayHost.querySelector('.mde-image-editor.mde-popover.mde-surface') !== null, 'image editor uses the shared popover surface')
 overlayHost.querySelectorAll('.mde-popover-actions button')[1].click()
 await new Promise((resolve) => setTimeout(resolve, 20))
@@ -1973,7 +1992,7 @@ const pasteRuntime = {
   createFile: async () => ({ ok: true, version: 'v2' }),
   saveAsset: async (request) => {
     pasteUploads.push(request)
-    return { ok: true, path: 'assets/pasted.png', name: 'pasted.png', bytes: 8 }
+    return { ok: true, path: `assets/${request.fileName}`, name: request.fileName, bytes: 8, image: true }
   },
 }
 let pasteRoot
@@ -1998,11 +2017,57 @@ pasteContainer.querySelector('.cm-content').dispatchEvent(pasteEvent)
 await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
 assert.equal(pasteUploads.length, 1, 'pasted image is sent to the Host asset route')
 assert.equal(pasteUploads[0].documentPath, 'notes/paste.md')
-assert.equal(pasteUploads[0].fileName, 'pasted.png')
+assert.equal(pasteUploads[0].fileName, 'paste_1.png', 'new assets use the document sequence and keep the suffix')
 assert.ok(pasteUploads[0].data.length > 0, 'the image bytes are base64 encoded')
-assert.ok(pasteView.state.doc.toString().includes('![pasted](assets/pasted.png)'), 'the pasted image inserts a relative asset link')
+assert.ok(pasteView.state.doc.toString().includes('![pasted](assets/paste_1.png)'), 'the pasted image inserts the ordered asset link')
 await act(async () => { pasteRoot.unmount() })
 pasteContainer.remove()
+
+/* ---------------- header file picker adds non-image attachments ---------------- */
+const attachContainer = document.createElement('div')
+document.body.appendChild(attachContainer)
+const attachUploads = []
+let attachView
+const attachRuntime = {
+  readFile: async () => ({ data: new TextEncoder().encode('# Files\n\n'), version: 'v1', bytes: 9 }),
+  statFile: async () => ({ version: 'v1', bytes: 9 }),
+  saveFile: async () => ({ ok: true, version: 'v2' }),
+  createFile: async () => ({ ok: true, version: 'v2' }),
+  listDirectory: async () => ({ entries: [{ name: 'files_1.pdf', type: 'file', size: 9 }] }),
+  saveAsset: async (request) => {
+    attachUploads.push(request)
+    return { ok: true, path: `assets/${request.fileName}`, name: request.fileName, bytes: 9, image: false }
+  },
+}
+let attachRoot
+await act(async () => {
+  attachRoot = createRoot(attachContainer)
+  attachRoot.render(React.createElement(chunkExports.EditorBody, {
+    content: { kind: 'renderer', revision: 0, loaded() {}, failed() {}, reload() {} },
+    resourceAddress: 'dsh-resource://file/session/sess-attach/notes/files.md',
+    t: (key) => key,
+    useTabInfo: () => ({ tab: { id: 'attach-body-tab', actions: { openResource() {} } } }),
+    wrap: true,
+    runtime: attachRuntime,
+    useResource: () => ({ status: 'live', value: { absolutePath: '/notes/files.md' } }),
+    onEditorView: (view) => { if (view !== null) attachView = view },
+  }))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+})
+const attachInput = attachContainer.querySelector('.mde-file-input')
+const attachButton = [...attachContainer.querySelectorAll('.mde-bar button')].find((button) => button.textContent === 'file.insert')
+assert.ok(attachInput !== null && attachButton !== undefined, 'the header exposes the insert-file control')
+const zipFile = new File([new Uint8Array([80, 75, 3, 4])], 'archive.zip', { type: 'application/zip' })
+Object.defineProperty(attachInput, 'files', { value: [zipFile], configurable: true })
+await act(async () => {
+  attachInput.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await new Promise((resolve) => setTimeout(resolve, 120))
+})
+assert.equal(attachUploads.length, 1)
+assert.equal(attachUploads[0].fileName, 'files_2.zip', 'non-image files keep their extension and sequence')
+assert.ok(attachView.state.doc.toString().includes('[archive.zip](assets/files_2.zip)'), 'the new attachment inserts a file link')
+await act(async () => { attachRoot.unmount() })
+attachContainer.remove()
 
 /* ---------------- organize existing image paths ---------------- */
 const organizeContainer = document.createElement('div')
@@ -2043,7 +2108,7 @@ await act(async () => {
 })
 const organizeButton = [...organizeContainer.querySelectorAll('.mde-bar button')].find((button) => button.textContent === 'image.organize')
 assert.ok(organizeButton !== undefined, 'the header exposes the path-organize button')
-assert.equal(organizeContainer.querySelector('.mde-file-input'), null, 'the old image picker is gone')
+assert.ok(organizeContainer.querySelector('.mde-file-input') !== null, 'the header exposes the file picker')
 await act(async () => {
   organizeButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
   await new Promise((resolve) => setTimeout(resolve, 140))
@@ -2336,7 +2401,7 @@ const hostCtx = {
   fs: {
     async resolve(path) { return { targetKey: path, displayPath: path } },
     processPath(target) { return target.targetKey },
-    contains() { return true },
+    contains(root, child) { return !(hostBodies.outside === true && child.targetKey.includes('outside')) },
     async writeText(target, text, intent, signal, policy) {
       if (hostBodies.fail === 'stale') {
         const error = new Error('stale')
@@ -2434,11 +2499,40 @@ const zippedAsset = await postAsset({
 })
 assert.equal(zippedAsset.status, 200)
 assert.match(zippedAsset.body.path, /^assets\/风险与收益_2\.zip$/u, 'non-image files keep their extension')
+hostBodies.outside = true
+assert.equal((await postAsset({
+  sessionId: 'sess-1',
+  documentPath: 'n/a.md',
+  sourcePath: 'outside/archive.zip',
+  fileName: '风险与收益_3',
+  exactName: true,
+})).status, 403)
+assert.equal((await postAsset({
+  sessionId: 'sess-1',
+  documentPath: 'n/a.md',
+  sourcePath: 'outside/archive.zip',
+  fileName: '风险与收益_3',
+  exactName: true,
+  allowOutsideSource: true,
+})).status, 200, 'an explicit outside-source grant moves the file')
+hostBodies.outside = false
+
 
 
 
 assert.equal((await postAsset({ sessionId: 'nope', documentPath: 'n/a.md', fileName: 'x.png', data: onePixelPng })).status, 404)
 assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x.png', data: '!!!!' })).status, 400)
+const uploadedZip = await postAsset({
+  sessionId: 'sess-1',
+  documentPath: 'n/a.md',
+  fileName: 'archive.zip',
+  exactName: true,
+  data: 'UEsDBA==',
+})
+assert.equal(uploadedZip.status, 200)
+assert.equal(uploadedZip.body.path, 'assets/archive.zip', 'new non-image files keep their extension')
+assert.equal(uploadedZip.body.image, false)
+
 
 /* ---------------- block-widget measurement CSS invariant ---------------- */
 const editorBundle = await readFile(join(root, 'client.editor.js'), 'utf8')
