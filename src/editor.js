@@ -856,7 +856,6 @@ const CSS_TEXT = `
 .mde-meta { font-variant-numeric: tabular-nums; }
 .mde-spacer { flex: 1 1 auto; }
 .mde-fmt { padding: 1px 6px; line-height: 1.4; }
-.mde-file-input { display: none; }
 .mde-btn { border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 .mde-btn:disabled { opacity: 0.45; cursor: default; }
 .mde-status[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
@@ -5028,7 +5027,6 @@ export function EditorBody(props) {
   const externalTextRef = useRef('')
   const cmViewRef = useRef(null)
   const [organizing, setOrganizing] = useState(false)
-  const fileInputRef = useRef(null)
 
   const target = useMemo(() => {
     const parsed = parseSessionAddress(resourceAddress)
@@ -5612,20 +5610,6 @@ export function EditorBody(props) {
   }, [patch, runtime, t])
 
   /**
-   * Import files selected from the header picker with ordered asset names.
-   * @param {Event} event - input change event.
-   * @returns {void}
-   */
-  const onFileInput = useCallback((event) => {
-    const input = event.target
-    const files = Array.from(input.files ?? []).filter((file) => file.size > 0)
-    input.value = ''
-    const view = cmViewRef.current
-    if (files.length === 0 || view === null) return
-    void importFiles(files, view, view.state.selection.main.from)
-  }, [importFiles])
-
-  /**
    * Delete files in the document's sibling assets directory that no Markdown
    * document in the same directory references.
    * @param {{ sessionId: string, path: string }} current - document coordinates.
@@ -5954,18 +5938,6 @@ export function EditorBody(props) {
       h('span', { className: 'mde-badge' }, t('viewer.label')),
       h('span', { className: 'mde-meta' }, `${state.text.length} ${t('conflict.chars')}`),
       h('span', { className: 'mde-spacer' }),
-      h('input', {
-        ref: fileInputRef,
-        className: 'mde-file-input',
-        type: 'file',
-        multiple: true,
-        onChange: onFileInput,
-      }),
-      h('button', {
-        className: 'mde-btn',
-        type: 'button',
-        onClick: () => { fileInputRef.current?.click() },
-      }, t('file.insert')),
       h('button', {
         className: 'mde-btn',
         type: 'button',

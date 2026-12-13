@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.7] - 2026-12-13
+
+### Changed
+
+- Removed the header **插入文件** button and its hidden picker. Files can still be added by paste or drag-and-drop.
+- Updated the documentation and screenshots to the simplified header.
+
 ## [3.2.6] - 2026-12-13
 
 ### Fixed

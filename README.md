@@ -17,7 +17,7 @@ Edit Markdown directly in DeepSeek Harness's right-side preview. No external edi
 - **Quote to conversation** — send selected document or table text into the session composer as a native quote.
 - **Editable tables** — edit cells, change alignment, and drag rows or columns to reorder.
 - **Heading outline** — a compact right-edge rail with hover preview and click-to-jump.
-- **Files and attachments** — insert or paste files, keep ordered `<document>_<n>` names, and open them as native file cards.
+- **Files and attachments** — paste or drop files, keep ordered `<document>_<n>` names, and open them as native file cards.
 - **Path organization** — move used local assets into `assets/`, renumber them in document order, rewrite links and clean unused files.
 - **Safe autosave** — content-aware version checks, serialized writes, conflict prompts, BOM/CRLF preservation and rename-safe saves.
 
@@ -31,7 +31,7 @@ Add the directory in **DSH → Plugins → Add plugin**, enable **Markdown 编�
 
 ## Usage
 
-Open a Markdown file in the right-side preview and edit directly. Use **插入文件** for new attachments, **路径整理** for existing local files, and switch the viewer menu to **代码** for raw Markdown.
+Open a Markdown file in the right-side preview and edit directly. Paste or drop new attachments, use **路径整理** for existing local files, and switch the viewer menu to **代码** for raw Markdown.
 
 | Shortcut | Action |
 |---|---|
