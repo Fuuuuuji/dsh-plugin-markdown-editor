@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.10.0] - 2026-12-13
+
+### Added
+
+- The floating selection toolbar has a **引用到对话** action. It inserts the selected Markdown text into the owning Session's composer through the native conversation input quote API, then focuses the composer.
+- The client bundle now injects the conversation UI so the quote service is available when the document is open.
+
 ## [2.9.2] - 2026-12-13
 
 ### Fixed

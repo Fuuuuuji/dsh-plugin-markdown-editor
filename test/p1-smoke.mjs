@@ -308,6 +308,25 @@ const fallback = await internals.findRenamedFile(fallbackRuntime, 'sess-1', '深
 assert.deepEqual(fallback?.target, { sessionId: 'sess-1', path: '深度学习/深度学习基础.md' }, 'a unique similarly named sibling is followed')
 assert.equal((await internals.findRenamedFile(fallbackRuntime, 'sess-1', '深度学习/基础.md', undefined, undefined, undefined, false)), undefined, 'name fallback stays off for live-buffer matching')
 
+/* ---------------- conversation quote insertion runtime ---------------- */
+const quoteRuntimeModule = await import('../src/runtime.js')
+const quoteInsertions = []
+const quoteRuntime = quoteRuntimeModule.createRuntime({
+  sessions: {
+    scope: (id) => ({
+      id,
+      get: (name) => name === 'conversation'
+        ? { input: { for: () => ({
+          insertQuote: (text) => { quoteInsertions.push({ id, text }); return true },
+          focus: () => {},
+        }) } }
+        : undefined,
+    }),
+  },
+})
+assert.equal(quoteRuntime.insertQuote('sess-1', 'quoted text'), true, 'the runtime inserts a native composer quote')
+assert.deepEqual(quoteInsertions, [{ id: 'sess-1', text: 'quoted text' }])
+
 /* ---------------- encoding helpers ---------------- */
 assert.deepEqual(internals.decodeBytes(new TextEncoder().encode('# a\r\nb\r\n')), { text: '# a\nb\n', eol: '\r\n', bom: false })
 const withBom = new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69])
@@ -686,11 +705,15 @@ barRoot.render(React.createElement(internals.SelectionToolbar, {
 await new Promise((resolve) => setTimeout(resolve, 20))
 assert.ok(barHost.querySelector('.mde-format-bar.mde-surface') !== null, 'selection toolbar renders on the shared surface')
 assert.ok(barHost.querySelector('.mde-format-blockbtn') !== null, 'selection toolbar has a block-type control')
-assert.equal(barHost.querySelectorAll('.mde-format-btn').length, 14, 'selection toolbar exposes block, list and inline controls')
+assert.equal(barHost.querySelectorAll('.mde-format-btn').length, 15, 'selection toolbar exposes block, list, inline and quote controls')
 assert.equal(barHost.querySelectorAll('.mde-format-row').length, 2, 'selection toolbar uses two grouped rows')
 assert.ok(barHost.querySelectorAll('.mde-fmt-icon').length >= 13, 'toolbar controls use the shared stroke icon set')
 barHost.querySelector('[data-action="bold"]').click()
 await new Promise((resolve) => setTimeout(resolve, 20))
+assert.ok(barHost.querySelector('[data-action="quote-to-chat"]') !== null, 'toolbar exposes the conversation-quote action')
+barHost.querySelector('[data-action="quote-to-chat"]').click()
+await new Promise((resolve) => setTimeout(resolve, 20))
+assert.ok(barActions.includes('quote-to-chat'), 'toolbar dispatches the conversation-quote action')
 assert.ok(barActions.includes('bold'), 'toolbar button dispatches a format action')
 barRoot.unmount()
 barHost.remove()

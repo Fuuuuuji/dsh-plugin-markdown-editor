@@ -3356,6 +3356,7 @@ const FORMAT_ICONS = {
   task: ['M11 6h10', 'M11 12h10', 'M11 18h10', 'M3 6l1.8 1.8L8 4.6', 'M3 12l1.8 1.8L8 10.6', 'M3 18l1.8 1.8L8 16.6'],
   quote: ['M5 11c0-3 1.1-5 4-6v2.5c-1 .5-1.5 1.3-1.6 2.5H9v4.5H5z', 'M15 11c0-3 1.1-5 4-6v2.5c-1 .5-1.5 1.3-1.6 2.5H19v4.5h-4z'],
   footnote: ['M4 4h10v16H4z', 'M16 7h2.8M17.4 7v5M15.3 12h4.2'],
+  chatQuote: ['M4 4h16v12H9l-5 4V4z', 'M8 8h8', 'M8 11h5'],
 }
 
 /**
@@ -3562,6 +3563,7 @@ function SelectionToolbar(props) {
     button('math', '行内公式', 'math'),
     button('link', '链接 ⌘K', 'link'),
     button('highlight', '高亮', 'highlight'),
+    showBlockType ? button('chatQuote', '引用到对话', 'quote-to-chat') : null,
     showBlockType ? button('footnote', '插入脚注', 'footnote') : null))
 }
 
@@ -4278,7 +4280,7 @@ function TableCellEditorOverlay(props) {
  * @returns {import('react').ReactNode} the host element.
  */
 function EditorSurface(props) {
-  const { initialText, wrap, replaceToken, externalTextRef, onChange, onSave, absolutePath, openUrl, onViewReady, extras, loadChunk, menuBridge, documentKey, onImportFiles, onFileOpen } = props
+  const { initialText, wrap, replaceToken, externalTextRef, onChange, onSave, absolutePath, openUrl, onViewReady, extras, loadChunk, menuBridge, documentKey, onImportFiles, onFileOpen, onQuote } = props
   const hostRef = useRef(null)
   const viewRef = useRef(null)
   const liveRef = useRef(null)
@@ -4396,6 +4398,15 @@ function EditorSurface(props) {
       case 'ordered-list': toggleList(view, 'ordered'); break
       case 'task-list': toggleList(view, 'task'); break
       case 'quote': toggleQuote(view); break
+      case 'quote-to-chat': {
+        const selected = view.state.selection.main
+        const text = view.state.sliceDoc(selected.from, selected.to)
+        if (text.length > 0 && typeof latest.current.onQuote === 'function') {
+          latest.current.onQuote(text)
+          setSelectionBar(null)
+        }
+        return
+      }
       case 'footnote': {
         const result = insertFootnote(view)
         setSelectionBar(null)
@@ -4588,8 +4599,8 @@ function EditorSurface(props) {
     }, { x: payload.x, y: payload.y })
   }, [closeCellEditor])
 
-  const latest = useRef({ onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFileOpen, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } })
-  latest.current = { onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFileOpen, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } }
+  const latest = useRef({ onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFileOpen, onQuote, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } })
+  latest.current = { onChange, onSave, absolutePath, openUrl, externalTextRef, onViewReady, extras, loadChunk, menuBridge, onImportFiles, onTableEdit: openCellEditor, onTableClose: closeCellEditor, onTableMenu: openTableMenu, onSelectionChange: syncSelectionBar, hideSelectionBar, onImageOpen: openImagePreview, onImageEdit: openImageEditor, onFileEdit: openFileEditor, onFileOpen, onQuote, onFootnoteOpen: openFootnoteTip, onFootnoteClose: closeFootnoteTip, onFootnoteEdit: openFootnoteEditor, onOutlineChange: () => { const view = viewRef.current; if (view !== null) rebuildOutline(view) } }
 
   // Route menu actions back into this surface's CodeMirror view. The map holds
   // every open tab, so the shared menu bridge can dispatch to the right one.
@@ -5764,6 +5775,19 @@ export function EditorBody(props) {
   }, [tab])
 
   /**
+   * Insert selected editor text into the Session composer as a native quote.
+   * @param {string} text - selected editor text.
+   * @returns {void}
+   */
+  const quoteToChat = useCallback((text) => {
+    const current = targetRef.current
+    if (current === undefined || typeof runtime.insertQuote !== 'function') return
+    if (!runtime.insertQuote(current.sessionId, text)) {
+      patch({ message: t('quote.failed'), notice: '' })
+    }
+  }, [patch, runtime, t])
+
+  /**
    * Open one local attachment through the Host's native desktop opener, with
    * the browser file route as a fallback.
    * @param {string} href - resolved api/file URL.
@@ -5886,6 +5910,7 @@ export function EditorBody(props) {
         documentKey: tab.id,
         onImportFiles: importFiles,
         onFileOpen: openFileLink,
+        onQuote: quoteToChat,
         onViewReady: (view) => { cmViewRef.current = view; onEditorView?.(view) },
       }))
 }

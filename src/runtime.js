@@ -199,6 +199,26 @@ export function createRuntime(ctx) {
      */
     openFilePath: (request) => postOpen(request),
     /**
+     * Insert selected editor text as a native quote in the Session composer.
+     * @param {string} sessionId - owning Session.
+     * @param {string} text - selected text.
+     * @returns {boolean} whether the composer accepted the quote.
+     */
+    insertQuote: (sessionId, text) => {
+      try {
+        const sessions = ctx.sessions ?? ctx.get?.('sessions')
+        const scope = sessions?.scope?.(sessionId)
+        const conversation = scope?.get?.('conversation')
+        const input = conversation?.input?.for?.(scope)
+        if (input === undefined || typeof input.insertQuote !== 'function') return false
+        const inserted = input.insertQuote(text)
+        if (inserted === true) input.focus?.()
+        return inserted === true
+      } catch {
+        return false
+      }
+    },
+    /**
      * Delete files under one document's assets directory.
      * @param {object} request - `{ sessionId, documentPath, paths }`.
      * @returns {Promise<object>} the outcome.

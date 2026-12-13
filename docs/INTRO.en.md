@@ -10,6 +10,7 @@ The DSH Markdown Editor turns the right-side Markdown preview into an editable W
 - **Read and write in one view** — the viewer menu keeps only this editor and Code.
 - **Native editing feel** — CodeMirror 6 drives selection, undo, IME and shortcuts.
 - **Formatting without interruption** — headings, lists, tasks, quotes, bold, italic, underline, strikethrough, inline code, highlight, links, math and footnotes are edited in place; focus reveals the source markers and the floating format bar.
+- **Quote to conversation** — select text and use the quote action in the floating toolbar to insert it into the session composer as a native quote.
 - **Spreadsheet-like tables** — edit cells, use row/column menus, alignment, drag rows/columns to reorder, with a drop-position line.
 - **Insert files** — use **插入文件** or paste/drop; images and attachments are saved as `assets/<document>_<n>.<ext>`, with native file cards that open through DSH's desktop opener.
 - **Path organization** — use **路径整理** in the editor header to move local images and attachments into the sibling `assets/` directory, rename them `<document>_<n>` in appearance order and rewrite their links; unreferenced files in assets are removed, non-previewable files render as native file cards and outside-workspace files ask for permission.
