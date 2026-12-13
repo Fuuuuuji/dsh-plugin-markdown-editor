@@ -2,6 +2,12 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.1] - 2026-12-13
+
+### Changed
+
+- Redesigned the table color palette: the header row and first column are deep gray with light text; hovered rows/columns are light gray; the current cell is pale yellow.
+
 ## [3.2.0] - 2026-12-13
 
 ### Changed
