@@ -49,6 +49,8 @@ const OPEN_PATH = '/api/markdown-editor.open'
 const MAX_TEXT_BYTES = 4 * 1024 * 1024
 /** Largest decoded image this route will write beside a document. */
 const MAX_ASSET_BYTES = 16 * 1024 * 1024
+/** Largest existing workspace file this route will copy into assets/. */
+const MAX_SOURCE_BYTES = 128 * 1024 * 1024
 /** File extensions accepted for non-image pasted/dropped attachments. */
 const ATTACHMENT_EXTENSIONS = new Set([
   'zip', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'txt', 'json',
@@ -302,17 +304,27 @@ async function saveAsset(ctx, request) {
       if (assetTarget.targetKey === sourceTarget.targetKey) {
         return json(200, { ok: true, path: relativePath, name, moved: false })
       }
+      // `ctx.fs.moveFile` is text-oriented and rejects binary files. Read the
+      // bytes, publish them under assets/, then remove the source only after the
+      // destination is committed.
+      const bytes = Buffer.from(await ctx.fs.readBytes(sourceTarget, signal, MAX_SOURCE_BYTES))
       try {
-        const outcome = await ctx.fs.moveFile(sourceTarget, assetTarget, {
-          expectedDestination: { kind: 'createIfAbsent' },
-        }, signal, allowOutsideSource === true ? undefined : sandboxPolicy)
-        return json(200, { ok: true, path: relativePath, name, moved: outcome.sourceDeleted !== false })
+        await ctx.fs.writeBytes(assetTarget, bytes, { kind: 'createIfAbsent' }, signal, sandboxPolicy)
       } catch (error) {
         const collision = typeof error === 'object' && error !== null
           && (error.code === 'FS_ALREADY_EXISTS' || error.code === 'FS_NOT_OBSERVED')
         if (collision) return json(409, { code: 'exists', message: 'asset name already exists' })
         throw error
       }
+      let moved = false
+      try {
+        await ctx.fs.deleteFile(sourceTarget, undefined, signal, allowOutsideSource === true ? undefined : sandboxPolicy)
+        moved = true
+      } catch {
+        // The asset is already published; keeping the source is safer than
+        // failing the link rewrite.
+      }
+      return json(200, { ok: true, path: relativePath, name, moved })
     }
     if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(data)) {
       return json(400, { code: 'bad-request', message: 'data must be base64' })

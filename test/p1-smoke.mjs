@@ -2411,7 +2411,7 @@ assert.equal(document.querySelectorAll('[id^="dmermaid-"], [id^="dsh-mermaid-"]'
 const host = await import(`${new URL('../index.js', import.meta.url).href}`)
 const calls = []
 const assetCalls = []
-const assetMoves = []
+const sourceDeletes = []
 const openedFiles = []
 const routes = new Map()
 const hostBodies = {}
@@ -2441,9 +2441,12 @@ const hostCtx = {
       assetCalls.push({ target: target.targetKey, bytes, intent, policy })
       return { operation: 'create', version: 'v1' }
     },
-    async moveFile(source, destination, options, signal, policy) {
-      assetMoves.push({ source: source.targetKey, destination: destination.targetKey, options, policy })
-      return { sourceDeleted: true }
+    async readBytes() {
+      return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+    },
+    async deleteFile(target) {
+      sourceDeletes.push(target.targetKey)
+      return { deleted: true }
     },
   },
 }
@@ -2525,7 +2528,8 @@ const movedAsset = await postAsset({
 })
 assert.equal(movedAsset.status, 200)
 assert.match(movedAsset.body.path, /^assets\/风险与收益_1\.png$/u, 'source images receive the ordered name')
-assert.ok(assetMoves.at(-1).source.endsWith('images/old.png'), 'the source file is moved')
+assert.ok(assetCalls.at(-1).target.endsWith(movedAsset.body.path), 'the source bytes are published under assets')
+assert.ok(sourceDeletes.at(-1).endsWith('images/old.png'), 'the source file is removed after publication')
 const zippedAsset = await postAsset({
   sessionId: 'sess-1',
   documentPath: 'n/a.md',
@@ -2535,6 +2539,7 @@ const zippedAsset = await postAsset({
 })
 assert.equal(zippedAsset.status, 200)
 assert.match(zippedAsset.body.path, /^assets\/风险与收益_2\.zip$/u, 'non-image files keep their extension')
+assert.ok(sourceDeletes.at(-1).endsWith('files/archive.zip'), 'binary source files are removed after publication')
 hostBodies.outside = true
 assert.equal((await postAsset({
   sessionId: 'sess-1',

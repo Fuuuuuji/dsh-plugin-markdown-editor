@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.8.1] - 2026-12-13
+
+### Fixed
+
+- Path organization no longer fails on binary files with `cannot edit ...: binary file`. The Host route now reads the source bytes, publishes them under `assets/`, then removes the source, instead of using the text-oriented `moveFile` API.
+- Added binary image and ZIP source-move coverage, including the extension-preserving asset names.
+
 ## [2.8.0] - 2026-12-13
 
 ### Added
