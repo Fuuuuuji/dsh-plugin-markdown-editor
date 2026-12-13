@@ -766,7 +766,6 @@ function freshState() {
     externalVersion: null,
     replaceToken: 0,
     message: '',
-    errorKind: '',
     notice: '',
     savedAt: 0,
   }
@@ -980,10 +979,10 @@ const CSS_TEXT = `
 .mde-footnote-editor { width: 340px; }
 
 .mde-footnote-input { width: 100%; min-height: 62px; max-height: 180px; resize: vertical; }
-.mde-image-editor { width: 380px; }
+.mde-link-editor { width: 380px; }
 .mde-field-row { display: flex; align-items: center; gap: 8px; }
 .mde-field-label { flex: 0 0 56px; font-size: 11px; color: var(--dsw-alias-label-secondary); }
-.mde-image-editor-input { flex: 1 1 auto; min-width: 0; }
+.mde-link-editor-input { flex: 1 1 auto; min-width: 0; }
 .mde-format-bar { position: fixed; z-index: var(--mde-z-format); transform: translate(-50%, -100%); display: flex; flex-direction: column; gap: 2px; padding: 4px; }
 .mde-format-row { display: flex; align-items: center; gap: 1px; }
 .mde-format-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 1; cursor: pointer; white-space: nowrap; }
@@ -3770,7 +3769,7 @@ function ImageLightbox(props) {
  * @param {object} props - `{ editor, onFinish, onCancel }`.
  * @returns {import('react').ReactNode} the floating editor.
  */
-function ImageLinkEditor(props) {
+function FileLinkEditor(props) {
   const { editor, onFinish, onCancel, onDelete } = props
   const [alt, setAlt] = useState(editor.alt ?? editor.label ?? '')
   const [url, setUrl] = useState(editor.destination ?? editor.src ?? '')
@@ -3797,7 +3796,7 @@ function ImageLinkEditor(props) {
   }
   const rect = editor.rect ?? { left: 80, top: 80 }
   return h(PopoverFrame, {
-    base: 'mde-image-editor',
+    base: 'mde-link-editor',
     style: {
       left: `${Math.max(12, Math.min(rect.left, (globalThis.innerWidth ?? 1200) - 400))}px`,
       top: `${Math.max(12, rect.top)}px`,
@@ -3805,13 +3804,13 @@ function ImageLinkEditor(props) {
   },
   h('div', { className: 'mde-field-row' },
     h('span', { className: 'mde-field-label' }, '文件名'),
-    h('input', { className: 'mde-field mde-image-editor-input', value: fileName, readOnly: true, tabIndex: -1 })),
+    h('input', { className: 'mde-field mde-link-editor-input', value: fileName, readOnly: true, tabIndex: -1 })),
   h('div', { className: 'mde-field-row' },
     h('span', { className: 'mde-field-label' }, isFile ? '链接文字' : '替代文字'),
-    h('input', { className: 'mde-field mde-image-editor-input', value: alt, onChange: (event) => { setAlt(event.target.value) }, onKeyDown, spellCheck: false })),
+    h('input', { className: 'mde-field mde-link-editor-input', value: alt, onChange: (event) => { setAlt(event.target.value) }, onKeyDown, spellCheck: false })),
   h('div', { className: 'mde-field-row' },
     h('span', { className: 'mde-field-label' }, 'Markdown 链接'),
-    h('input', { ref: urlRef, className: 'mde-field mde-image-editor-input', value: url, onChange: (event) => { setUrl(event.target.value) }, onKeyDown, spellCheck: false })),
+    h('input', { ref: urlRef, className: 'mde-field mde-link-editor-input', value: url, onChange: (event) => { setUrl(event.target.value) }, onKeyDown, spellCheck: false })),
   h(PopoverActions, null,
     onDelete === undefined
       ? null
@@ -4919,7 +4918,7 @@ function EditorSurface(props) {
       })
       : null,
     imageEditor !== null
-      ? h(ImageLinkEditor, {
+      ? h(FileLinkEditor, {
         key: imageEditor.key,
         editor: imageEditor,
         onFinish: finishImageEditor,
@@ -5099,8 +5098,7 @@ export function EditorBody(props) {
       externalText: null,
       externalVersion: null,
       message: '',
-      errorKind: '',
-      notice: t('external.renamed'),
+        notice: t('external.renamed'),
     })
     if (typeof stateRef.current.savedText === 'string') {
       rememberFileIdentity(followed.target, stateRef.current.savedText, followed.bytes)
@@ -5119,7 +5117,7 @@ export function EditorBody(props) {
     readAbort.current?.abort()
     const ctrl = new AbortController()
     readAbort.current = ctrl
-    patch({ phase: 'reading', message: '', notice: '', errorKind: '' })
+    patch({ phase: 'reading', message: '', notice: '' })
     try {
       const disk = await readDiskWithRetry(ctrl.signal)
       if (ctrl.signal.aborted) return
@@ -5144,8 +5142,7 @@ export function EditorBody(props) {
         externalVersion: restore ? disk.version : null,
         replaceToken: stateRef.current.replaceToken + 1,
         message: '',
-        errorKind: '',
-        notice: restore ? t('draft.restored') : '',
+            notice: restore ? t('draft.restored') : '',
       })
       if (!restore) clearDraft(key)
       rememberFileIdentity(current, disk.text, disk.bytes)
@@ -5153,7 +5150,7 @@ export function EditorBody(props) {
     } catch (error) {
       if (ctrl.signal.aborted) return
       if (error instanceof Error && error.message === 'unsupported-encoding') {
-        patch({ phase: 'unsupported', errorKind: '', message: t('unsupported.encoding') })
+        patch({ phase: 'unsupported', message: t('unsupported.encoding') })
       } else if (isMissingFileError(error)) {
         const key = draftKey(current)
         const draft = options?.restoreDraft === true ? readDraft(key) : undefined
@@ -5188,8 +5185,7 @@ export function EditorBody(props) {
             externalVersion: restore ? followed.version : null,
             replaceToken: stateRef.current.replaceToken + 1,
             message: '',
-            errorKind: '',
-            notice: restore ? t('draft.restored') : t('external.renamed'),
+                    notice: restore ? t('draft.restored') : t('external.renamed'),
           })
           rememberFileIdentity(followed.target, followed.text, followed.bytes)
           if (!restore) clearDraft(key)
@@ -5211,16 +5207,15 @@ export function EditorBody(props) {
             externalVersion: null,
             replaceToken: stateRef.current.replaceToken + 1,
             message: '',
-            errorKind: '',
-            notice: t('draft.restored'),
+                    notice: t('draft.restored'),
           })
           contentRef.current.loaded('')
         } else {
-          patch({ phase: 'error', errorKind: 'missing', message: t('error.readMissing') })
+          patch({ phase: 'error', message: t('error.readMissing') })
           contentRef.current.failed()
         }
       } else {
-        patch({ phase: 'error', errorKind: '', message: `${t('error.read')}: ${messageOf(error)}` })
+        patch({ phase: 'error', message: `${t('error.read')}: ${messageOf(error)}` })
         contentRef.current.failed()
       }
     }
@@ -5752,8 +5747,7 @@ export function EditorBody(props) {
         externalText: null,
         externalVersion: null,
         savedAt: Date.now(),
-        errorKind: '',
-        message: '',
+            message: '',
         notice: `${t('copy.saved')}${copyName}`,
       })
       rememberFileIdentity(copyTarget, snap.text, new TextEncoder().encode(encodeForDisk(snap.text, snap.eol, snap.bom)).byteLength)
@@ -5955,7 +5949,7 @@ export const __internals = {
   OutlineRail,
   collectHeadings,
   ImageLightbox,
-  ImageLinkEditor,
+  FileLinkEditor,
   FootnoteTooltip,
   FootnoteEditor,
   commitFootnote,

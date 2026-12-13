@@ -2,6 +2,16 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-12-13
+
+### Changed
+
+- Consolidated the editor into one shared surface: live preview, floating formatting, table editing, outline, files and conversation quotes.
+- Reworked path organization to clean unused files and directories, then stage and renumber used assets in document order.
+- File cards now use a full-row native layout with type tiles.
+- Replaced the plugin documentation with a concise overview and a new captioned demo video.
+- Renamed the shared image/file link editor to `FileLinkEditor` and removed unused state.
+
 ## [2.10.1] - 2026-12-13
 
 ### Fixed

@@ -1133,17 +1133,17 @@ document.body.appendChild(overlayHost)
 const { createRoot: createOverlayRoot } = await import('react-dom/client')
 const overlayRoot = createOverlayRoot(overlayHost)
 const imageEditCalls = []
-overlayRoot.render(React.createElement(internals.ImageLinkEditor, {
+overlayRoot.render(React.createElement(internals.FileLinkEditor, {
   editor: { from: 2, to: 17, src: 'old.png', alt: '旧', key: 'img-1', rect: { left: 12, top: 12 } },
   onFinish: (payload) => imageEditCalls.push(payload),
   onCancel: () => {},
 }))
 await new Promise((resolve) => setTimeout(resolve, 20))
-const editorInputs = overlayHost.querySelectorAll('.mde-image-editor input')
+const editorInputs = overlayHost.querySelectorAll('.mde-link-editor input')
 assert.equal(editorInputs.length, 3, 'link editor exposes file name, label and link inputs')
 assert.equal(editorInputs[0].value, 'old.png', 'the file-name field shows the current basename')
 assert.equal(editorInputs[2].value, 'old.png', 'the link field shows the authored destination')
-assert.ok(overlayHost.querySelector('.mde-image-editor.mde-popover.mde-surface') !== null, 'image editor uses the shared popover surface')
+assert.ok(overlayHost.querySelector('.mde-link-editor.mde-popover.mde-surface') !== null, 'image editor uses the shared popover surface')
 overlayHost.querySelectorAll('.mde-popover-actions button')[1].click()
 await new Promise((resolve) => setTimeout(resolve, 20))
 assert.equal(imageEditCalls.length, 1, 'image editor saves through onFinish')
@@ -1152,7 +1152,7 @@ const deleteHost = document.createElement('div')
 document.body.appendChild(deleteHost)
 const deleteOverlayRoot = createOverlayRoot(deleteHost)
 const deleteCalls = []
-deleteOverlayRoot.render(React.createElement(internals.ImageLinkEditor, {
+deleteOverlayRoot.render(React.createElement(internals.FileLinkEditor, {
   editor: { from: 2, to: 17, kind: 'file', destination: 'assets/包.zip', label: '包', key: 'file-1' },
   onFinish: () => {},
   onCancel: () => {},
