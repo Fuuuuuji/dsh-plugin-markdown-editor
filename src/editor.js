@@ -458,31 +458,67 @@ function assetStemForDocument(path) {
 }
 
 /**
- * Find the next `<document>_<n>` sequence in the sibling assets directory.
- * @param {{ listDirectory?: Function }} runtime - editor runtime.
- * @param {{ sessionId: string, path: string }} target - document coordinates.
- * @param {string} stem - document stem.
- * @returns {Promise<number>} the next 1-based sequence.
+ * Decode one authored local image destination. Remote images, fragments and
+ * data URIs return undefined because there is no file to move.
+ * @param {string} destination - Markdown destination.
+ * @returns {string | undefined} the local path.
  */
-async function nextAssetSequence(runtime, target, stem) {
-  const parts = splitPath(target.path)
-  if (typeof runtime.listDirectory !== 'function') return 1
-  let listing
+function localImagePath(destination) {
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/iu.test(destination)) return undefined
+  const clean = destination.replace(/[?#].*$/u, '')
+  if (clean.length === 0) return undefined
   try {
-    listing = await runtime.listDirectory(target.sessionId, joinPath(parts.dir, 'assets'))
+    const decoded = decodeURIComponent(clean)
+    return decoded.length > 0 ? decoded : undefined
   } catch {
-    return 1
+    return undefined
   }
-  const entries = Array.isArray(listing?.entries) ? listing.entries : []
-  const prefix = `${stem}_`
-  const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(\\d+)\\.[^.]+$`, 'u')
-  let next = 1
-  for (const entry of entries) {
-    if (typeof entry?.name !== 'string') continue
-    const match = pattern.exec(entry.name)
-    if (match !== null) next = Math.max(next, Number(match[1]) + 1)
+}
+
+/**
+ * Collect Markdown image destinations in appearance order, skipping fenced
+ * code and frontmatter.
+ * @param {string} text - Markdown source.
+ * @returns {Array<{ from: number, to: number, destination: string, alt: string }>} occurrences.
+ */
+function collectDocumentImages(text) {
+  const images = []
+  let offset = 0
+  let frontmatter = false
+  let fenced = false
+  for (const [index, line] of text.split('\n').entries()) {
+    const trimmed = line.trim()
+    if (index === 0 && trimmed === '---') {
+      frontmatter = true
+      offset += line.length + 1
+      continue
+    }
+    if (frontmatter) {
+      if (trimmed === '---') frontmatter = false
+      offset += line.length + 1
+      continue
+    }
+    if (/^(?:```|~~~)/u.test(trimmed)) {
+      fenced = !fenced
+      offset += line.length + 1
+      continue
+    }
+    if (!fenced) {
+      const pattern = /!\[([^\]\n]*)\]\(([^)\s]+)\)/gu
+      let match
+      while ((match = pattern.exec(line)) !== null) {
+        const destinationStart = match.index + match[0].indexOf(match[2])
+        images.push({
+          from: offset + destinationStart,
+          to: offset + destinationStart + match[2].length,
+          destination: match[2],
+          alt: match[1],
+        })
+      }
+    }
+    offset += line.length + 1
   }
-  return next
+  return images
 }
 
 /* ------------------------------------------------------------------ */
@@ -631,7 +667,6 @@ const CSS_TEXT = `
 .mde-meta { font-variant-numeric: tabular-nums; }
 .mde-spacer { flex: 1 1 auto; }
 .mde-fmt { padding: 1px 6px; line-height: 1.4; }
-.mde-file-input { display: none; }
 .mde-btn { border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 .mde-btn:disabled { opacity: 0.45; cursor: default; }
 .mde-status[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
@@ -4667,7 +4702,7 @@ export function EditorBody(props) {
   const lastAttemptAt = useRef(0)
   const externalTextRef = useRef('')
   const cmViewRef = useRef(null)
-  const imageInputRef = useRef(null)
+  const [organizing, setOrganizing] = useState(false)
 
   const target = useMemo(() => {
     const parsed = parseSessionAddress(resourceAddress)
@@ -5166,31 +5201,21 @@ export function EditorBody(props) {
    * @param {number} at - insertion position.
    * @returns {Promise<void>} completion.
    */
-  const importImages = useCallback(async (files, view, at, options) => {
+  const importImages = useCallback(async (files, view, at) => {
     const current = targetRef.current
     if (current === undefined || typeof runtime.saveAsset !== 'function') return
-    const stem = assetStemForDocument(current.path)
-    let sequence = options?.ordered === true ? await nextAssetSequence(runtime, current, stem) : undefined
     let cursor = at
     try {
       for (const file of files) {
         if (file.size > 16 * 1024 * 1024) throw new Error('image exceeds 16 MB')
         const buffer = await file.arrayBuffer()
-        let result
-        for (let attempt = 0; attempt < 5; attempt += 1) {
-          const ordered = sequence !== undefined
-          result = await runtime.saveAsset({
-            sessionId: current.sessionId,
-            documentPath: current.path,
-            fileName: ordered ? `${stem}_${sequence}` : file.name,
-            exactName: ordered,
-            data: bytesToBase64(new Uint8Array(buffer)),
-          })
-          if (result.ok || result.code !== 'exists' || sequence === undefined) break
-          sequence += 1
-        }
-        if (!result?.ok) throw new Error(result?.code ?? String(result?.status ?? 'upload failed'))
-        if (sequence !== undefined) sequence += 1
+        const result = await runtime.saveAsset({
+          sessionId: current.sessionId,
+          documentPath: current.path,
+          fileName: file.name,
+          data: bytesToBase64(new Uint8Array(buffer)),
+        })
+        if (!result.ok) throw new Error(result.code ?? String(result.status ?? 'upload failed'))
         cursor = insertImageMarkdown(view, cursor, result.path, imageAltOf(file))
       }
       patch({ message: '', notice: t('image.saved') })
@@ -5201,18 +5226,62 @@ export function EditorBody(props) {
   }, [patch, runtime, t])
 
   /**
-   * Open the image picker and import the selected files with ordered names.
-   * @param {Event} event - input change event.
-   * @returns {void}
+   * Move the document's local images into its assets directory, rename them in
+   * appearance order, and rewrite their Markdown links in one transaction.
+   * @returns {Promise<void>} completion.
    */
-  const onImageInput = useCallback((event) => {
-    const input = event.target
-    const files = Array.from(input.files ?? []).filter((file) => UPLOADABLE_IMAGE.test(file.type))
-    input.value = ''
+  const organizeImages = useCallback(async () => {
     const view = cmViewRef.current
-    if (files.length === 0 || view === null) return
-    void importImages(files, view, view.state.selection.main.from, { ordered: true })
-  }, [importImages])
+    const current = targetRef.current
+    if (view === null || current === undefined || typeof runtime.moveAsset !== 'function') return
+    setOrganizing(true)
+    try {
+      const stem = assetStemForDocument(current.path)
+      const moved = new Map()
+      const replacements = []
+      let sequence = 1
+      let failed = 0
+      for (const image of collectDocumentImages(view.state.doc.toString())) {
+        const source = localImagePath(image.destination)
+        if (source === undefined) continue
+        let result = moved.get(source)
+        if (result === undefined) {
+          for (let attempt = 0; attempt < 8; attempt += 1) {
+            result = await runtime.moveAsset({
+              sessionId: current.sessionId,
+              documentPath: current.path,
+              sourcePath: source,
+              fileName: `${stem}_${sequence}`,
+              exactName: true,
+            })
+            if (result.ok || result.code !== 'exists') break
+            sequence += 1
+          }
+          if (!result?.ok) {
+            failed += 1
+            continue
+          }
+          moved.set(source, result)
+          sequence += 1
+        }
+        if (result.path !== image.destination) {
+          replacements.push({ from: image.from, to: image.to, insert: result.path })
+        }
+      }
+      if (replacements.length > 0) {
+        view.dispatch({ changes: replacements.sort((left, right) => right.from - left.from) })
+      }
+      if (failed === 0) {
+        patch({ message: '', notice: replacements.length === 0 ? t('image.organizeNone') : `${t('image.organized')}${replacements.length}` })
+      } else {
+        patch({ message: `${t('image.organizeFailed')}: ${failed}`, notice: replacements.length === 0 ? '' : `${t('image.organized')}${replacements.length}` })
+      }
+    } catch (error) {
+      patch({ message: `${t('image.organizeFailed')}: ${messageOf(error)}`, notice: '' })
+    } finally {
+      setOrganizing(false)
+    }
+  }, [patch, runtime, t])
 
   /** Discard local edits and adopt what is on disk. */
   const loadExternal = useCallback(async () => {
@@ -5351,19 +5420,12 @@ export function EditorBody(props) {
       h('span', { className: 'mde-badge' }, t('viewer.label')),
       h('span', { className: 'mde-meta' }, `${state.text.length} ${t('conflict.chars')}`),
       h('span', { className: 'mde-spacer' }),
-      h('input', {
-        ref: imageInputRef,
-        className: 'mde-file-input',
-        type: 'file',
-        accept: 'image/*',
-        multiple: true,
-        onChange: onImageInput,
-      }),
       h('button', {
         className: 'mde-btn',
         type: 'button',
-        onClick: () => { imageInputRef.current?.click() },
-      }, t('image.insert')),
+        disabled: organizing || state.saving,
+        onClick: () => { void organizeImages() },
+      }, organizing ? t('image.organizing') : t('image.organize')),
       h('button', {
         className: 'mde-btn',
         type: 'button',

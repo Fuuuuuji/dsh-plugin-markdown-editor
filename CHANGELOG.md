@@ -2,6 +2,15 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-13
+
+### Changed
+
+- The header image action is now **路径整理** instead of inserting new images.
+- It scans the current document's local image links in appearance order, moves each file into the sibling `assets/` directory, renames it `<document>_<n>` and rewrites the Markdown links in one transaction.
+- Remote/data image links are left untouched; duplicate sources share one moved asset.
+- Pasted/dropped images keep the content-addressed upload flow.
+
 ## [2.4.0] - 2026-12-13
 
 ### Added

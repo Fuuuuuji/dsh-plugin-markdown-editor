@@ -37,7 +37,7 @@ English | [简体中文](README.zh-CN.md)
 - **WYSIWYG editing.** Headings, lists, tasks, quotes, bold, italic, underline, strikethrough, inline code, highlight, links, math and footnotes edit directly in the typeset view.
 - **Floating format bar.** Select text or place the cursor inside a format, heading or link: its source markers appear and the matching toolbar actions are active.
 - **Editable tables.** Edit cells, open row/column menus, change alignment, and drag rows or columns to reorder. A colored grid line marks the drop position.
-- **Image assets.** Use **插入图片** in the editor header to pick images; they are saved as `<document>_<n>` under the sibling `assets/` directory, in selection order. Pasted or dropped images use content-addressed names in the same directory.
+- **Path organization.** Use **路径整理** in the editor header to move the document's local images into the sibling `assets/` directory, rename them `<document>_<n>` in appearance order, and rewrite their links. Remote images are left untouched. Pasted or dropped images keep content-addressed names.
 - **Heading outline.** A compact rail on the right shows the heading hierarchy and the current section; hover reveals a preview and clicking jumps to the heading.
 - **Autosave with conflict protection.** Changes save automatically through an authenticated Host route with version tokens. External edits produce a conflict prompt; BOM and CRLF are preserved.
 - **Rename-safe saves.** If a note is renamed outside DSH, the editor follows a unique renamed sibling; otherwise it preserves the buffer and lets you save it as a copy.
@@ -92,7 +92,7 @@ pnpm run build
 3. Select text or place the cursor inside a syntax unit to show its source and the format bar.
 4. Hover the right-edge heading rail for the outline; click a tick to jump.
 5. Choose **Code** in the viewer menu for raw Markdown.
-6. Use **插入图片** in the header, or paste/drop an image, to save it under `assets/` and insert its link.
+6. Use **路径整理** to move existing local images into `assets/` with ordered names, or paste/drop a new image.
 
 ## Keyboard shortcuts
 
@@ -127,7 +127,7 @@ pnpm test
 node test/visual/build.mjs   # optional visual harness
 ```
 
-The smoke suite covers registration, chunk loading, encoding round-trips, live-preview decorations, table operations, formatting, outline collection, image asset insertion and the Host save/asset routes.
+The smoke suite covers registration, chunk loading, encoding round-trips, live-preview decorations, table operations, formatting, outline collection, image path organization and the Host save/asset routes.
 
 ## Documentation
 

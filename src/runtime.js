@@ -121,6 +121,12 @@ export function createRuntime(ctx) {
      */
     saveAsset: (request) => postAsset(request),
     /**
+     * Move one existing workspace image into the document's assets directory.
+     * @param {object} request - `{ sessionId, documentPath, sourcePath, fileName, exactName }`.
+     * @returns {Promise<object>} the outcome.
+     */
+    moveAsset: (request) => postAsset(request),
+    /**
      * Create one new file (conflict backups and copies).
      * @param {object} request - `{ sessionId, path, text }`.
      * @returns {Promise<object>} the outcome.

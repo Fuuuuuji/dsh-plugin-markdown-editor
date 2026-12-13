@@ -17,8 +17,9 @@
  *   400/500 on malformed input or an unexpected failure.
  *
  * Route: POST /api/markdown-editor.asset
- *   body: { sessionId, documentPath, fileName, data (base64) }
- *   200:  { ok: true, path: 'assets/<name>', name, bytes }
+ *   body: { sessionId, documentPath, fileName, data (base64) } or
+ *         { sessionId, documentPath, fileName, sourcePath, exactName }
+ *   200:  { ok: true, path: 'assets/<name>', name, bytes, moved }
  *   403:  { code: 'denied' }           document/assets outside the workspace
  *   404:  { code: 'missing' }          session not found
  *   413:  { code: 'too-large' }        above MAX_ASSET_BYTES or body cap
@@ -222,31 +223,23 @@ async function saveAsset(ctx, request) {
   if (typeof body !== 'object' || body === null) {
     return json(400, { code: 'bad-request', message: 'expected a JSON object' })
   }
-  const { sessionId, documentPath, fileName, data, exactName } = body
+  const { sessionId, documentPath, fileName, data, exactName, sourcePath } = body
+  const hasSource = typeof sourcePath === 'string' && sourcePath.length > 0
   if (typeof sessionId !== 'string' || sessionId.length === 0
-    || typeof documentPath !== 'string' || documentPath.length === 0
-    || typeof data !== 'string' || data.length === 0) {
-    return json(400, { code: 'bad-request', message: 'sessionId, documentPath, and data are required' })
+    || typeof documentPath !== 'string' || documentPath.length === 0) {
+    return json(400, { code: 'bad-request', message: 'sessionId and documentPath are required' })
   }
-  if (data.length > MAX_ASSET_BYTES * 2) {
+  if (hasSource ? typeof data === 'string' : (typeof data !== 'string' || data.length === 0)) {
+    return json(400, { code: 'bad-request', message: 'provide either data or sourcePath' })
+  }
+  if (hasSource && typeof data === 'string') {
+    return json(400, { code: 'bad-request', message: 'provide either data or sourcePath, not both' })
+  }
+  if (!hasSource && data.length > MAX_ASSET_BYTES * 2) {
     return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
   }
   if (exactName !== undefined && typeof exactName !== 'boolean') {
     return json(400, { code: 'bad-request', message: 'exactName must be a boolean' })
-  }
-  if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(data)) {
-    return json(400, { code: 'bad-request', message: 'data must be base64' })
-  }
-  const bytes = Buffer.from(data, 'base64')
-  if (bytes.length === 0) {
-    return json(400, { code: 'bad-request', message: 'image is empty' })
-  }
-  if (bytes.length > MAX_ASSET_BYTES) {
-    return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
-  }
-  const extension = imageExtension(bytes)
-  if (extension === undefined) {
-    return json(415, { code: 'unsupported', message: 'supported images are PNG, JPEG, GIF, WebP and AVIF' })
   }
 
   const session = ctx.sessions.get(sessionId)
@@ -255,19 +248,47 @@ async function saveAsset(ctx, request) {
   }
   const signal = request.signal
   const cwd = session.header.cwd ?? ctx.sandboxPolicy.workspaceRoot
-  const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 10)
-  const stem = assetStem(fileName)
-  const name = exactName === true ? `${stem}.${extension}` : `${stem}-${digest}.${extension}`
-  const relativePath = `assets/${name}`
   try {
     const root = await ctx.fs.resolve(cwd, { signal })
     const documentTarget = await ctx.fs.resolve(documentPath, { cwd, signal })
     if (documentTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, documentTarget)) {
       return json(403, { code: 'denied', message: 'document is outside the workspace root' })
     }
-    const assetTarget = await ctx.fs.resolve(join(dirname(ctx.fs.processPath(documentTarget)), 'assets', name), { signal })
+    const documentDirectory = dirname(ctx.fs.processPath(documentTarget))
+    let bytes
+    let sourceTarget
+    if (hasSource) {
+      sourceTarget = await ctx.fs.resolve(sourcePath, { cwd: documentDirectory, signal })
+      if (sourceTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, sourceTarget)) {
+        return json(403, { code: 'denied', message: 'source image is outside the workspace root' })
+      }
+      bytes = Buffer.from(await ctx.fs.readBytes(sourceTarget, signal, MAX_ASSET_BYTES))
+    } else {
+      if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(data)) {
+        return json(400, { code: 'bad-request', message: 'data must be base64' })
+      }
+      bytes = Buffer.from(data, 'base64')
+      if (bytes.length === 0) {
+        return json(400, { code: 'bad-request', message: 'image is empty' })
+      }
+      if (bytes.length > MAX_ASSET_BYTES) {
+        return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
+      }
+    }
+    const extension = imageExtension(bytes)
+    if (extension === undefined) {
+      return json(415, { code: 'unsupported', message: 'supported images are PNG, JPEG, GIF, WebP and AVIF' })
+    }
+    const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 10)
+    const stem = assetStem(fileName)
+    const name = exactName === true ? `${stem}.${extension}` : `${stem}-${digest}.${extension}`
+    const relativePath = `assets/${name}`
+    const assetTarget = await ctx.fs.resolve(join(documentDirectory, 'assets', name), { signal })
     if (assetTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, assetTarget)) {
       return json(403, { code: 'denied', message: 'asset is outside the workspace root' })
+    }
+    if (hasSource && assetTarget.targetKey === sourceTarget.targetKey) {
+      return json(200, { ok: true, path: relativePath, name, bytes: bytes.length, moved: false })
     }
     const sandboxPolicy = ctx.sandboxPolicy.resolve({ session })
     try {
@@ -278,10 +299,18 @@ async function saveAsset(ctx, request) {
       if (exactName === true && collision) {
         return json(409, { code: 'exists', message: 'asset name already exists' })
       }
-      // Identical bytes already exist under the content-addressed name.
       if (!collision) throw error
     }
-    return json(200, { ok: true, path: relativePath, name, bytes: bytes.length })
+    let moved = false
+    if (hasSource) {
+      try {
+        await ctx.fs.deleteFile(sourceTarget, undefined, signal, sandboxPolicy)
+        moved = true
+      } catch {
+        // The new asset is already published; keeping the old file is safer than failing the link update.
+      }
+    }
+    return json(200, { ok: true, path: relativePath, name, bytes: bytes.length, moved })
   } catch (error) {
     const failure = failureOf(error)
     return json(failure.status, { code: failure.code, message: failure.message })

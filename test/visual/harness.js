@@ -100,7 +100,7 @@ root.render(React.createElement(EditorBody, {
     'viewer.label': 'Markdown 编辑器',
     'conflict.chars': '字',
     'save.manual': '保存',
-    'image.insert': '插入图片',
+    'image.organize': '路径整理',
     'status.ready': '就绪',
     'status.reading': '读取中…',
     'status.saved': '已保存',
