@@ -730,6 +730,8 @@ export function scanDocument(state, focused, env) {
   const frontmatter = frontmatterRange(doc)
   const inFrontmatter = (position) => frontmatter !== undefined && position >= frontmatter.from && position <= frontmatter.to
   const active = (from, to) => focused && selectionTouches(selection, from, to)
+  /** An image reveals its source only for a collapsed caret strictly inside it. */
+  const imageEditing = (from, to) => focused && selection.ranges.some((range) => range.empty && range.from > from && range.from < to)
 
   /** @type {import('@codemirror/state').Range<Decoration>[]} */
   const ranges = []
@@ -978,7 +980,7 @@ export function scanDocument(state, focused, env) {
           return
         }
         case 'Image': {
-          if (active(node.from, node.to)) { sourceMark(node.from, node.to); return }
+          if (imageEditing(node.from, node.to)) { sourceMark(node.from, node.to); return }
           const urlNode = node.node.getChild('URL')
           const destination = urlNode === null ? '' : doc.sliceString(urlNode.from, urlNode.to)
           const source = destination.length === 0 ? undefined : env.resolveImage(destination)

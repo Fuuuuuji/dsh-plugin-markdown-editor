@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.4] - 2026-12-13
+
+### Fixed
+
+- Selecting a range that contains images no longer source-reveals those images or jumps the layout. Image source is shown only for a collapsed caret strictly inside the image syntax.
+- Newly inserted images render immediately in preview mode instead of showing their Markdown source.
+
 ## [3.2.3] - 2026-12-13
 
 ### Changed
