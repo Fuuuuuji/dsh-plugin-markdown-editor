@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.6] - 2026-12-13
+
+### Fixed
+
+- Image insertion now uses the file MIME type or a previewable image extension as a fallback, so SVG and other images insert with the required `!` image prefix even when the Host classifies the bytes as a generic attachment.
+- Host image detection now handles SVG with leading markup/comments and recognizes BMP/ICO magic bytes.
+
 ## [3.2.5] - 2026-12-13
 
 ### Fixed

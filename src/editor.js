@@ -481,6 +481,18 @@ function imageAltOf(file) {
   const stem = String(file.name ?? '').replace(/\.[^.]*$/u, '').replace(/[[\]\r\n]+/gu, ' ').trim()
   return stem.length > 0 ? stem : '图片'
 }
+/** Extensions the browser can preview inline. */
+const PREVIEWABLE_IMAGE = /^[.](?:png|jpe?g|gif|webp|avif|svg|bmp|ico)$/iu
+
+/**
+ * Whether a picked file is intended as an image, including when the Host
+ * classifies it as a generic attachment (for example an SVG variant).
+ * @param {File} file - picked or pasted file.
+ * @returns {boolean} whether to insert image Markdown.
+ */
+function isPreviewableImageFile(file) {
+  return String(file.type ?? '').startsWith('image/') || PREVIEWABLE_IMAGE.test(fileExtensionOf(file))
+}
 
 /**
  * Filename-safe extension of one picked file, preserving archive/document
@@ -5588,7 +5600,7 @@ export function EditorBody(props) {
         }
         if (!result?.ok) throw new Error(result?.code ?? String(result?.status ?? 'upload failed'))
         sequence += 1
-        cursor = result.image === true
+        cursor = result.image === true || isPreviewableImageFile(file)
           ? insertImageMarkdown(view, cursor, result.path, imageAltOf(file))
           : insertFileMarkdown(view, cursor, result.path, file.name)
       }

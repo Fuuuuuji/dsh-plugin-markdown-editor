@@ -65,6 +65,8 @@ const ATTACHMENT_EXTENSIONS = new Set([
   'md', 'markdown', 'rtf', 'odt', 'ods', 'odp', 'tar', 'gz', 'tgz', '7z', 'rar',
   'mp3', 'wav', 'm4a', 'mp4', 'mov', 'webm', 'ogg', 'svg', 'eps', 'ai', 'psd', 'fig', 'sketch', 'bin',
 ])
+/** Image extensions that insert as Markdown images even when magic sniffing is inconclusive. */
+const PREVIEWABLE_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico'])
 
 /**
  * Register the save route for the plugin's lifetime.
@@ -279,8 +281,10 @@ function imageExtension(bytes) {
     const brand = Buffer.from(bytes.subarray(8, 12)).toString('ascii')
     if (brand === 'avif' || brand === 'avis') return 'avif'
   }
-  const head = Buffer.from(bytes.subarray(0, Math.min(bytes.length, 512))).toString('utf8').trimStart()
-  if (head.startsWith('<svg') || (/^<\?xml/u.test(head) && /<svg[\s>]/u.test(head))) return 'svg'
+  if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) return 'bmp'
+  if (bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0) return 'ico'
+  const head = Buffer.from(bytes.subarray(0, Math.min(bytes.length, 4096))).toString('utf8').trimStart()
+  if (/<svg(?:\s|:)/iu.test(head)) return 'svg'
   return undefined
 }
 
@@ -406,10 +410,12 @@ async function saveAsset(ctx, request) {
     if (bytes.length > MAX_ASSET_BYTES) {
       return json(413, { code: 'too-large', message: `asset exceeds ${MAX_ASSET_BYTES} bytes` })
     }
-    const imageExtensionValue = imageExtension(bytes)
+    const sniffedImage = imageExtension(bytes)
     const originalExtension = extname(String(fileName ?? '')).toLowerCase().replace(/[^.a-z0-9]/gu, '').slice(0, 16)
-    if (imageExtensionValue === undefined
-      && !ATTACHMENT_EXTENSIONS.has(originalExtension.replace(/^\./u, ''))) {
+    const extensionKey = originalExtension.replace(/^\./u, '')
+    const imageExtensionValue = sniffedImage
+      ?? (PREVIEWABLE_IMAGE_EXTENSIONS.has(extensionKey) ? extensionKey : undefined)
+    if (imageExtensionValue === undefined && !ATTACHMENT_EXTENSIONS.has(extensionKey)) {
       return json(415, { code: 'unsupported', message: 'unsupported attachment type' })
     }
     const extension = imageExtensionValue === undefined ? originalExtension : `.${imageExtensionValue}`

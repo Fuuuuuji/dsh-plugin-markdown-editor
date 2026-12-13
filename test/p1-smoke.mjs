@@ -2095,7 +2095,7 @@ const pasteRuntime = {
   createFile: async () => ({ ok: true, version: 'v2' }),
   saveAsset: async (request) => {
     pasteUploads.push(request)
-    return { ok: true, path: `assets/${request.fileName}`, name: request.fileName, bytes: 8, image: true }
+    return { ok: true, path: `assets/${request.fileName}`, name: request.fileName, bytes: 8, image: !request.fileName.endsWith('.svg') }
   },
 }
 let pasteRoot
@@ -2149,6 +2149,7 @@ await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100))
 assert.equal(pasteUploads.length, 3, 'SVG clipboard markup is uploaded as an image')
 assert.match(pasteUploads[2].fileName, /\.svg$/u, 'the SVG keeps its extension')
 assert.ok(pasteView.state.doc.toString().includes('.svg)'), 'the pasted SVG inserts an image link')
+assert.ok(pasteView.contentDOM.querySelectorAll('.mde-image').length >= 3, 'an image MIME/extension inserts image Markdown even if the Host returns a file card')
 await act(async () => { pasteRoot.unmount() })
 pasteContainer.remove()
 
@@ -2680,7 +2681,8 @@ assert.match(assetResult.body.path, /^assets\/[^/]+-[a-f0-9]{10}\.png$/u, 'asset
 assert.ok(assetCalls.at(-1).target.endsWith(assetResult.body.path), 'the asset is written under the document assets directory')
 assert.deepEqual(assetCalls.at(-1).intent, { kind: 'createIfAbsent' })
 assert.ok(assetCalls.at(-1).bytes.length > 0, 'the host decodes the base64 image')
-assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x.png', data: 'AAAA' })).status, 415)
+assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x.png', data: 'AAAA' })).status, 200, 'an image extension keeps preview classification')
+assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x.exe', data: 'AAAA' })).status, 415, 'an unsupported extension is still rejected')
 const orderedAsset = await postAsset({
   sessionId: 'sess-1',
   documentPath: 'n/a.md',
@@ -2690,6 +2692,13 @@ const orderedAsset = await postAsset({
 })
 assert.equal(orderedAsset.status, 200)
 assert.match(orderedAsset.body.path, /^assets\/风险与收益_4\.png$/u, 'exact names keep the ordered document prefix')
+const commentedSvg = await postAsset({
+  sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'diagram.svg',
+  data: Buffer.from('<!-- exported --><svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>').toString('base64'),
+})
+assert.equal(commentedSvg.status, 200)
+assert.match(commentedSvg.body.path, /\.svg$/u, 'SVG with leading markup is classified as an image')
+assert.equal(commentedSvg.body.image, true)
 assert.equal((await postAsset({ sessionId: 'sess-1', documentPath: 'n/a.md', fileName: 'x', exactName: 'yes', data: onePixelPng })).status, 400)
 const movedAsset = await postAsset({
   sessionId: 'sess-1',
