@@ -266,6 +266,41 @@ assert.equal(typeof chunkExports.EditorBody, 'function')
 const internals = chunkExports.__internals
 assert.equal(typeof internals.buildDecorations, 'function')
 
+/* ---------------- external rename recovery helpers ---------------- */
+assert.equal(internals.isMissingFileError({ remoteFailure: { code: 'workspace-file/not-found' } }), true, 'missing remote code is recognized')
+assert.equal(internals.isMissingFileError(new Error('ENOENT: no such file')), true, 'missing filesystem error is recognized')
+assert.equal(internals.isMissingFileError(new Error('something else')), false, 'unrelated failure is not treated as a rename')
+const renameExpected = '# Renamed note\n\nbody\n'
+const renameRuntime = {
+  listDirectory: async () => ({
+    entries: [
+      { name: 'old.md', type: 'file', size: 16 },
+      { name: 'new.md', type: 'file', size: 16 },
+      { name: 'other.md', type: 'file', size: 9 },
+      { name: 'picture.png', type: 'file', size: 16 },
+    ],
+  }),
+  readFile: async (sessionId, path) => {
+    if (path === 'notes/new.md') return { data: new TextEncoder().encode(renameExpected), version: 'v9', bytes: 16 }
+    if (path === 'notes/other.md') return { data: new TextEncoder().encode('different'), version: 'v8', bytes: 9 }
+    throw new Error('not found')
+  },
+}
+const renamed = await internals.findRenamedFile(renameRuntime, 'sess-1', 'notes/old.md', renameExpected, undefined)
+assert.deepEqual(renamed?.target, { sessionId: 'sess-1', path: 'notes/new.md' }, 'one matching sibling is followed')
+assert.equal(renamed?.version, 'v9')
+const ambiguousRuntime = {
+  listDirectory: async () => ({
+    entries: [
+      { name: 'new.md', type: 'file', size: 16 },
+      { name: 'copy.md', type: 'file', size: 16 },
+    ],
+  }),
+  readFile: async () => ({ data: new TextEncoder().encode(renameExpected), version: 'v9', bytes: 16 }),
+}
+assert.equal(await internals.findRenamedFile(ambiguousRuntime, 'sess-1', 'notes/old.md', renameExpected, undefined), undefined, 'ambiguous matches are not followed')
+assert.equal(await internals.findRenamedFile({}, 'sess-1', 'notes/old.md', renameExpected, undefined), undefined, 'missing list API is tolerated')
+
 /* ---------------- encoding helpers ---------------- */
 assert.deepEqual(internals.decodeBytes(new TextEncoder().encode('# a\r\nb\r\n')), { text: '# a\nb\n', eol: '\r\n', bom: false })
 const withBom = new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69])
@@ -1889,6 +1924,72 @@ assert.ok(container.querySelector('.mde-bar'), 'status bar renders')
 assert.equal(container.querySelectorAll('.mde-fmt').length, 0, 'header format buttons removed; the floating bar owns formatting')
 await act(async () => { reactRoot.unmount() })
 container.remove()
+
+/* ---------------- external rename while editing ---------------- */
+const renameBodyContainer = document.createElement('div')
+document.body.appendChild(renameBodyContainer)
+let renameBodyView
+let renameDiskText = '# Rename test\n\n**bold** body\n'
+let renameIsRenamed = false
+const renameSaves = []
+const renameBodyRuntime = {
+  readFile: async (sessionId, path) => {
+    if (path === 'notes/renamed.md') return { data: new TextEncoder().encode(renameDiskText), version: 'v2', bytes: renameDiskText.length }
+    if (renameIsRenamed) throw Object.assign(new Error('not found'), { remoteFailure: { code: 'workspace-file/not-found' } })
+    return { data: new TextEncoder().encode(renameDiskText), version: 'v1', bytes: renameDiskText.length }
+  },
+  statFile: async (sessionId, path) => {
+    if (path === 'notes/renamed.md') return { version: 'v2', bytes: renameDiskText.length }
+    if (renameIsRenamed) throw Object.assign(new Error('not found'), { remoteFailure: { code: 'workspace-file/not-found' } })
+    return { version: 'v1', bytes: renameDiskText.length }
+  },
+  listDirectory: async () => ({
+    entries: [
+      { name: 'original.md', type: 'file', size: renameDiskText.length },
+      { name: 'renamed.md', type: 'file', size: renameDiskText.length },
+    ],
+  }),
+  saveFile: async (request) => {
+    renameSaves.push(request.path)
+    if (request.path === 'notes/original.md') return { ok: false, status: 404, code: 'missing' }
+    return { ok: true, version: 'v3' }
+  },
+  createFile: async () => ({ ok: true, version: 'v3' }),
+}
+let renameBodyRoot
+await act(async () => {
+  renameBodyRoot = createRoot(renameBodyContainer)
+  renameBodyRoot.render(React.createElement(chunkExports.EditorBody, {
+    content: { kind: 'renderer', revision: 0, loaded() {}, failed() {}, reload() {} },
+    resourceAddress: 'dsh-resource://file/session/sess-rename/notes/original.md',
+    t: (key) => key,
+    useTabInfo: () => ({ tab: { id: 'rename-body-tab', actions: { openResource() {} } } }),
+    wrap: true,
+    runtime: renameBodyRuntime,
+    useResource: () => ({ status: 'live', value: { absolutePath: '/notes/original.md' } }),
+    onEditorView: (view) => { if (view !== null) renameBodyView = view },
+  }))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+})
+assert.ok(renameBodyView !== undefined, 'rename body exposes its CodeMirror view')
+assert.equal(renameBodyContainer.querySelector('.mde-format-bar'), null, 'caret alone shows no floating format bar')
+await act(async () => {
+  renameBodyView.focus()
+  renameBodyView.dispatch({ selection: { anchor: 14, head: 16 } })
+  await new Promise((resolve) => setTimeout(resolve, 60))
+})
+assert.ok(renameBodyContainer.querySelector('.mde-format-bar') !== null, 'selected text shows the floating format bar')
+await act(async () => {
+  renameBodyView.dispatch({ changes: { from: renameBodyView.state.doc.length, insert: '\nmore' }, selection: { anchor: renameBodyView.state.doc.length + 5 } })
+  await new Promise((resolve) => setTimeout(resolve, 30))
+})
+await new Promise((resolve) => setTimeout(resolve, 2000))
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
+assert.equal(renameBodyContainer.querySelector('.mde-format-bar'), null, 'typing hides the floating format bar')
+assert.deepEqual(renameSaves.slice(0, 2), ['notes/original.md', 'notes/renamed.md'], 'save follows the renamed sibling')
+assert.equal(renameBodyContainer.querySelector('.mde-conflict'), null, 'following the rename clears the conflict state')
+await act(async () => { renameBodyRoot.unmount() })
+renameBodyContainer.remove()
 
 /* ---------------- table cell editor overlay through the real body ---------------- */
 const tableBodyContainer = document.createElement('div')

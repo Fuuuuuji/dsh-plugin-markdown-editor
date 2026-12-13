@@ -111,6 +111,80 @@ function joinPath(dir, name) {
   return dir.length === 0 ? name : `${dir}/${name}`
 }
 
+/** Extensions that can hold a Markdown document when its name changes outside the editor. */
+const MARKDOWN_FILE = /\.(?:md|markdown|mdown|mkd)$/iu
+/** Candidate reads are bounded so a large directory cannot stall recovery. */
+const MAX_RENAME_CANDIDATES = 40
+
+/**
+ * Whether a failed read/stat/save means the path no longer exists.
+ * @param {unknown} error - the caught value.
+ * @returns {boolean} whether the document may have been renamed or moved.
+ */
+function isMissingFileError(error) {
+  const remote = typeof error === 'object' && error !== null ? error.remoteFailure : undefined
+  const code = typeof remote === 'object' && remote !== null && typeof remote.code === 'string'
+    ? remote.code
+    : ''
+  if (/not-found|missing|enoent/iu.test(code)) return true
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return /not-found|not found|enoent|missing/iu.test(message)
+}
+
+/**
+ * Find one sibling Markdown file whose content still matches the document the
+ * editor had on disk. The editor follows it only when exactly one file matches,
+ * so a copy next to the original never receives edits meant for the original.
+ * @param {{ listDirectory: Function, readFile: Function }} runtime - editor runtime.
+ * @param {string} sessionId - authorizing Session.
+ * @param {string} oldPath - workspace path that disappeared.
+ * @param {string} expectedText - disk text before the rename.
+ * @param {AbortSignal} signal - cancellation.
+ * @returns {Promise<{ target: { sessionId: string, path: string }, version: string, bytes: number } | undefined>} the renamed document.
+ */
+async function findRenamedFile(runtime, sessionId, oldPath, expectedText, signal) {
+  if (typeof expectedText !== 'string') return undefined
+  if (typeof runtime?.listDirectory !== 'function' || typeof runtime?.readFile !== 'function') return undefined
+  const parts = splitPath(oldPath)
+  let listing
+  try {
+    listing = await runtime.listDirectory(sessionId, parts.dir, signal)
+  } catch {
+    return undefined
+  }
+  const entries = Array.isArray(listing?.entries) ? listing.entries : undefined
+  if (entries === undefined) return undefined
+  const matches = []
+  let inspected = 0
+  for (const entry of entries) {
+    if (inspected >= MAX_RENAME_CANDIDATES) break
+    if (entry === null || typeof entry !== 'object' || entry.type !== 'file') continue
+    if (typeof entry.name !== 'string' || entry.name === parts.base) continue
+    const extensionMatches = parts.ext.length === 0
+      ? MARKDOWN_FILE.test(entry.name)
+      : entry.name.endsWith(parts.ext) || MARKDOWN_FILE.test(entry.name)
+    if (!extensionMatches) continue
+    if (typeof entry.size === 'number' && entry.size > 4 * 1024 * 1024) continue
+    inspected += 1
+    try {
+      const path = joinPath(parts.dir, entry.name)
+      const file = await runtime.readFile(sessionId, path, signal)
+      const decoded = decodeBytes(file.data)
+      if (decoded.text === expectedText) {
+        matches.push({
+          target: { sessionId, path },
+          version: file.version,
+          bytes: typeof file.bytes === 'number' ? file.bytes : (file.data?.byteLength ?? 0),
+        })
+      }
+    } catch {
+      // A concurrent rename or unreadable candidate simply does not match.
+    }
+    if (matches.length > 1) break
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 /**
  * A compact timestamp for conflict-copy file names.
  * @returns {string} `YYYYMMDD-HHmmss`.
@@ -269,6 +343,8 @@ function clearDraft(key) {
 
 /** @type {Map<string, Record<string, unknown>>} state that must outlive the mounted body. */
 const BUCKETS = new Map()
+/** @type {Map<string, { from: { sessionId: string, path: string }, to: { sessionId: string, path: string } }>} paths followed after an external rename, per tab. */
+const TARGET_OVERRIDES = new Map()
 
 /**
  * The empty editor state for one tab.
@@ -292,6 +368,7 @@ function freshState() {
     externalVersion: null,
     replaceToken: 0,
     message: '',
+    errorKind: '',
     notice: '',
     savedAt: 0,
   }
@@ -3622,11 +3699,11 @@ function TableCellEditorOverlay(props) {
     }
     const start = input.selectionStart ?? 0
     const end = input.selectionEnd ?? start
-    const active = activeCellActions(valueRef.current, end)
-    if (start === end && active.length === 0) {
+    if (start === end) {
       setBar(null)
       return
     }
+    const active = activeCellActions(valueRef.current, end)
     const rect = input.getBoundingClientRect()
     const viewport = globalThis.innerWidth ?? 1200
     const clientX = typeof event?.clientX === 'number' && event.clientX > 0 ? event.clientX : rect.left + Math.min(rect.width - 12, 72)
@@ -3752,7 +3829,7 @@ function EditorSurface(props) {
   const [outline, setOutline] = useState({ items: [], activeIndex: 0 })
   const outlineItemsRef = useRef([])
 
-  /** Recompute the selection toolbar anchor from the current selection. */
+  /** Recompute the selection toolbar anchor; it is visible only for selected text. */
   const syncSelectionBar = useCallback(() => {
     const view = viewRef.current
     if (view === null) {
@@ -3760,15 +3837,15 @@ function EditorSurface(props) {
       return
     }
     const selection = view.state.selection.main
-    const active = activeInlineActions(view.state, selection.head)
-    const block = blockStateAt(view.state, selection.head)
-    if (!view.hasFocus || (selection.empty && active.length === 0 && block.heading === 0 && !block.quote)) {
+    if (!view.hasFocus || selection.empty) {
       setSelectionBar(null)
       return
     }
+    const active = activeInlineActions(view.state, selection.head)
+    const block = blockStateAt(view.state, selection.head)
     const start = view.coordsAtPos(selection.from)
     if (start === null || start === undefined) return
-    const end = selection.empty ? start : (view.coordsAtPos(selection.to, -1) ?? start)
+    const end = view.coordsAtPos(selection.to, -1) ?? start
     const viewport = globalThis.innerWidth ?? 1200
     const above = Math.min(start.top, end.top) > 84
     const blockActions = []
@@ -3872,8 +3949,8 @@ function EditorSurface(props) {
       }
       default: break
     }
-    // Keep the bar visible while the caret stays inside active formatting; a
-    // plain caret or a cleared format hides it through syncSelectionBar().
+    // Keep the bar visible while text stays selected; a collapsed selection
+    // hides it through syncSelectionBar().
     globalThis.setTimeout(() => { syncSelectionBar() }, 0)
   }, [syncSelectionBar])
   const documentKeyRef = useRef(documentKey)
@@ -4352,7 +4429,14 @@ export function EditorBody(props) {
   const externalTextRef = useRef('')
   const cmViewRef = useRef(null)
 
-  const target = useMemo(() => parseSessionAddress(resourceAddress), [resourceAddress])
+  const target = useMemo(() => {
+    const parsed = parseSessionAddress(resourceAddress)
+    const override = TARGET_OVERRIDES.get(tab.id)
+    if (override === undefined || parsed === undefined) return parsed
+    return override.from.sessionId === parsed.sessionId && override.from.path === parsed.path
+      ? override.to
+      : parsed
+  }, [resourceAddress, tab.id])
   const targetRef = useRef(target)
   targetRef.current = target
 
@@ -4409,6 +4493,46 @@ export function EditorBody(props) {
     return last
   }, [runtime])
 
+  /**
+   * Follow a document renamed outside the editor when its old path is gone.
+   * Only a unique sibling with the same disk text is adopted.
+   * @param {{ sessionId: string, path: string }} current - the old coordinates.
+   * @param {string} expectedText - disk text before the rename.
+   * @param {AbortSignal} signal - cancellation.
+   * @returns {Promise<{ target: { sessionId: string, path: string }, version: string, bytes: number } | undefined>} the new coordinates.
+   */
+  const followRenamed = useCallback(async (current, expectedText, signal) => {
+    const found = await findRenamedFile(runtime, current.sessionId, current.path, expectedText, signal)
+    if (found === undefined || !mounted.current) return undefined
+    return found
+  }, [runtime])
+
+  /**
+   * Adopt a followed rename and keep saving to the new path.
+   * @param {object} current - the old coordinates, for draft cleanup.
+   * @param {{ target: { sessionId: string, path: string }, version: string, bytes: number }} followed - the new coordinates.
+   * @returns {void}
+   */
+  const adoptRenamed = useCallback((current, followed) => {
+    TARGET_OVERRIDES.set(tab.id, { from: { ...current }, to: { ...followed.target } })
+    targetRef.current = followed.target
+    clearDraft(draftKey(current))
+    patch({
+      targetKey: `${followed.target.sessionId}:${followed.target.path}`,
+      baseVersion: followed.version,
+      bytes: followed.bytes,
+      saving: false,
+      conflict: false,
+      conflictKind: 'external',
+      externalText: null,
+      externalVersion: null,
+      message: '',
+      errorKind: '',
+      notice: t('external.renamed'),
+    })
+    contentRef.current.loaded(followed.version)
+  }, [patch, tab.id, t])
+
   /** Replace the buffer from disk, honoring a restored draft when requested. */
   const loadFromDisk = useCallback(async (options) => {
     const current = targetRef.current
@@ -4420,7 +4544,7 @@ export function EditorBody(props) {
     readAbort.current?.abort()
     const ctrl = new AbortController()
     readAbort.current = ctrl
-    patch({ phase: 'reading', message: '', notice: '' })
+    patch({ phase: 'reading', message: '', notice: '', errorKind: '' })
     try {
       const disk = await readDisk(ctrl.signal)
       if (ctrl.signal.aborted) return
@@ -4445,6 +4569,7 @@ export function EditorBody(props) {
         externalVersion: restore ? disk.version : null,
         replaceToken: stateRef.current.replaceToken + 1,
         message: '',
+        errorKind: '',
         notice: restore ? t('draft.restored') : '',
       })
       if (!restore) clearDraft(key)
@@ -4452,11 +4577,39 @@ export function EditorBody(props) {
     } catch (error) {
       if (ctrl.signal.aborted) return
       if (error instanceof Error && error.message === 'unsupported-encoding') {
-        patch({ phase: 'unsupported', message: t('unsupported.encoding') })
+        patch({ phase: 'unsupported', errorKind: '', message: t('unsupported.encoding') })
+      } else if (isMissingFileError(error)) {
+        const key = draftKey(current)
+        const draft = options?.restoreDraft === true ? readDraft(key) : undefined
+        if (draft !== undefined) {
+          patch({
+            phase: 'ready',
+            targetKey: `${current.sessionId}:${current.path}`,
+            text: draft.text,
+            savedText: '',
+            baseVersion: null,
+            eol: draft.eol,
+            bom: draft.bom,
+            bytes: 0,
+            dirty: true,
+            conflict: true,
+            conflictKind: 'missing',
+            externalText: null,
+            externalVersion: null,
+            replaceToken: stateRef.current.replaceToken + 1,
+            message: '',
+            errorKind: '',
+            notice: t('draft.restored'),
+          })
+          contentRef.current.loaded('')
+        } else {
+          patch({ phase: 'error', errorKind: 'missing', message: t('error.readMissing') })
+          contentRef.current.failed()
+        }
       } else {
-        patch({ phase: 'error', message: `${t('error.read')}: ${messageOf(error)}` })
+        patch({ phase: 'error', errorKind: '', message: `${t('error.read')}: ${messageOf(error)}` })
+        contentRef.current.failed()
       }
-      contentRef.current.failed()
     }
   }, [patch, readDisk, t])
 
@@ -4510,9 +4663,34 @@ export function EditorBody(props) {
       })
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
+      const snap = stateRef.current
+      if (isMissingFileError(error) && snap.phase === 'ready') {
+        const followed = await followRenamed(current, snap.savedText, readAbort.current?.signal)
+        if (followed !== undefined) {
+          adoptRenamed(current, followed)
+          return
+        }
+        if (snap.dirty) {
+          writeDraft(draftKey(current), {
+            text: snap.text,
+            eol: snap.eol,
+            bom: snap.bom,
+            baseVersion: snap.baseVersion,
+          })
+        }
+        patch({
+          conflict: true,
+          conflictKind: 'missing',
+          externalText: null,
+          externalVersion: null,
+          message: '',
+          notice: '',
+        })
+        return
+      }
       // A transient re-read failure keeps the current content; the next change retries.
     }
-  }, [patch, readDisk, runtime, t])
+  }, [adoptRenamed, followRenamed, patch, readDisk, runtime, t])
 
   // Built-in extended-syntax renderers are registered once for this plugin
   // generation; other plugins may replace them through `ctx.markdownExtras`.
@@ -4615,11 +4793,30 @@ export function EditorBody(props) {
           return
         }
       }
+      if (result.status === 404 && result.code === 'missing') {
+        const followed = await followRenamed(current, snap.savedText, readAbort.current?.signal)
+        if (followed !== undefined) {
+          adoptRenamed(current, followed)
+          await saveNow({ retries })
+          return
+        }
+        writeDraft(draftKey(current), { text, eol: snap.eol, bom: snap.bom, baseVersion: snap.baseVersion })
+        patch({
+          saving: false,
+          conflict: true,
+          conflictKind: 'missing',
+          externalText: null,
+          externalVersion: null,
+          message: '',
+          notice: '',
+        })
+        return
+      }
       patch({ saving: false, message: `${t('error.save')}: ${String(result.code ?? result.status ?? 'error')}` })
     } catch (error) {
       patch({ saving: false, message: `${t('error.save')}: ${messageOf(error)}` })
     }
-  }, [patch, persistDraft, readDisk, runtime, t])
+  }, [adoptRenamed, followRenamed, patch, persistDraft, readDisk, runtime, t])
 
   // Debounced autosave, throttled for iCloud.
   useEffect(() => {
@@ -4660,9 +4857,10 @@ export function EditorBody(props) {
   /** Discard local edits and adopt what is on disk. */
   const loadExternal = useCallback(async () => {
     const current = targetRef.current
-    if (current !== undefined) clearDraft(draftKey(current))
+    const missing = stateRef.current.conflictKind === 'missing'
+    if (current !== undefined && !missing) clearDraft(draftKey(current))
     patch({ conflict: false, conflictKind: 'external', externalText: null, externalVersion: null })
-    await loadFromDisk({ restoreDraft: false })
+    await loadFromDisk({ restoreDraft: missing })
   }, [loadFromDisk, patch])
 
   /**
@@ -4713,6 +4911,27 @@ export function EditorBody(props) {
       path: copyPath,
       text: encodeForDisk(snap.text, snap.eol, snap.bom),
     })
+    if (result.ok && snap.conflictKind === 'missing') {
+      const copyTarget = { sessionId: current.sessionId, path: copyPath }
+      targetRef.current = copyTarget
+      clearDraft(draftKey(current))
+      patch({
+        targetKey: `${copyTarget.sessionId}:${copyTarget.path}`,
+        baseVersion: result.version,
+        savedText: snap.text,
+        dirty: false,
+        conflict: false,
+        conflictKind: 'external',
+        externalText: null,
+        externalVersion: null,
+        savedAt: Date.now(),
+        errorKind: '',
+        message: '',
+        notice: `${t('copy.saved')}${copyName}`,
+      })
+      contentRef.current.loaded(result.version)
+      return
+    }
     patch({
       message: result.ok ? '' : `${t('error.save')}: ${String(result.code ?? result.status ?? 'error')}`,
       notice: result.ok ? `${t('copy.saved')}${copyName}` : snap.notice,
@@ -4738,7 +4957,14 @@ export function EditorBody(props) {
 
   const status = useMemo(() => {
     if (state.saving) return { text: t('status.saving'), tone: 'idle' }
-    if (state.conflict) return { text: state.conflictKind === 'draft' ? t('conflict.draft') : t('status.conflict'), tone: 'warn' }
+    if (state.conflict) {
+      const text = state.conflictKind === 'draft'
+        ? t('conflict.draft')
+        : state.conflictKind === 'missing'
+          ? t('conflict.missing')
+          : t('status.conflict')
+      return { text, tone: 'warn' }
+    }
     if (state.message.length > 0) return { text: state.message, tone: 'error' }
     if (state.dirty) return { text: t('status.unsaved'), tone: 'warn' }
     if (state.savedAt > 0) return { text: `${t('status.saved')} ${new Date(state.savedAt).toLocaleTimeString()}`, tone: 'idle' }
@@ -4773,9 +4999,19 @@ export function EditorBody(props) {
       h('span', { className: 'mde-status', 'data-tone': status.tone, role: 'status' }, status.text)),
     state.conflict
       ? h('div', { className: 'mde-conflict', role: 'alert' },
-        h('span', null, `${state.conflictKind === 'draft' ? t('conflict.draft') : t('status.conflict')}${externalBytes > 0 ? ` · ${externalBytes} ${t('conflict.chars')}` : ''}`),
-        h('button', { className: 'mde-btn', type: 'button', onClick: () => { void loadExternal() } }, t('action.reload')),
-        h('button', { className: 'mde-btn', type: 'button', onClick: () => { void backupAndOverwrite() } }, t('action.overwrite')),
+        h('span', null, `${state.conflictKind === 'draft'
+          ? t('conflict.draft')
+          : state.conflictKind === 'missing'
+            ? t('conflict.missing')
+            : t('status.conflict')}${externalBytes > 0 ? ` · ${externalBytes} ${t('conflict.chars')}` : ''}`),
+        h('button', {
+          className: 'mde-btn',
+          type: 'button',
+          onClick: () => { void loadExternal() },
+        }, state.conflictKind === 'missing' ? t('action.retry') : t('action.reload')),
+        state.conflictKind === 'missing'
+          ? null
+          : h('button', { className: 'mde-btn', type: 'button', onClick: () => { void backupAndOverwrite() } }, t('action.overwrite')),
         h('button', { className: 'mde-btn', type: 'button', onClick: () => { void saveCopy() } }, t('action.copy')))
       : null,
     state.notice.length > 0 && !state.conflict
@@ -4806,6 +5042,8 @@ export const __internals = {
   encodeForDisk,
   imageUrl,
   parseSessionAddress,
+  findRenamedFile,
+  isMissingFileError,
   EditorBody,
   applyFormat,
   toggleHeading,

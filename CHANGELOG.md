@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.3] - 2026-12-13
+
+### Fixed
+
+- The floating format toolbar now appears only for a non-empty text selection; typing or placing a bare caret no longer opens it. The table-cell editor follows the same rule.
+- External file renames no longer end in a read/save failure. The editor follows a uniquely matching renamed sibling and keeps saving there; if the match is ambiguous or the file was moved, the current buffer is preserved as a draft with retry and save-as-copy actions.
+- Updated the demo screenshots and video to show selection-driven formatting.
+
 ## [2.2.2] - 2026-12-13
 
 ### Added

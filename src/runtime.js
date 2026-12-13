@@ -75,6 +75,16 @@ export function createRuntime(ctx) {
       await ctx.remote.workspaceFiles.stat(sessionId, path, signal),
     ),
     /**
+     * List one workspace directory, for finding a document renamed outside the editor.
+     * @param {string} sessionId - authorizing Session.
+     * @param {string} path - workspace directory path.
+     * @param {AbortSignal} signal - cancellation.
+     * @returns {Promise<{ entries: Array<{ name: string, type: string, size?: number }>, truncated?: boolean }>} the listing.
+     */
+    listDirectory: async (sessionId, path, signal) => unwrapRemote(
+      await ctx.remote.workspaceFiles.list(sessionId, path, signal),
+    ),
+    /**
      * Write one file through the authenticated Host route.
      * @param {object} request - `{ sessionId, path, text, baseVersion, force? }`.
      * @returns {Promise<object>} the outcome.
