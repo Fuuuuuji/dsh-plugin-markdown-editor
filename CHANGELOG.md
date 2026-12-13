@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.0.1] - 2026-12-13
+
+### Changed
+
+- The intro video now also demonstrates native quote-to-conversation and path organization with asset renaming.
+- Refreshed the demo GIF/MP4; no plugin behavior changes.
+
 ## [3.0.0] - 2026-12-13
 
 ### Changed

@@ -72,6 +72,18 @@ const runtime = {
   statFile: async () => ({ version: 'v1', bytes: doc.length }),
   saveFile: async () => ({ ok: true, version: 'v2' }),
   createFile: async () => ({ ok: true, version: 'v2' }),
+  listDirectory: async () => ({ entries: [] }),
+  deleteAssets: async (request) => ({ ok: true, deleted: request.paths }),
+  moveAsset: async (request) => {
+    const extension = (request.sourcePath.match(/\.[^./\\]+$/) ?? ['.bin'])[0]
+    const name = `${request.fileName}${extension}`
+    window.__demoAssetMoves = [...(window.__demoAssetMoves ?? []), { source: request.sourcePath, path: `assets/${name}` }]
+    return { ok: true, path: `assets/${name}`, name, moved: true }
+  },
+  insertQuote: (sessionId, text) => {
+    window.__demoQuote?.(text)
+    return true
+  },
 }
 
 const registrations = {}
@@ -95,7 +107,7 @@ const root = createRoot(document.getElementById('root'))
 const Toolbar = exports.__internals.SelectionToolbar
 root.render(React.createElement(EditorBody, {
   content: { kind: 'renderer', revision: 0, loaded() {}, failed() {}, reload() {} },
-  resourceAddress: 'dsh-resource://file/session/s/notes/visual.md',
+  resourceAddress: 'dsh-resource://file/session/s/notes/%E7%A4%BA%E4%BE%8B.md',
   t: (key) => showcase ? ({
     'viewer.label': 'Markdown 编辑器',
     'conflict.chars': '字',
@@ -111,7 +123,7 @@ root.render(React.createElement(EditorBody, {
   useTabInfo: () => ({ tab: { id: 'visual-tab', actions: { openResource() {} } } }),
   wrap: true,
   runtime,
-  useResource: () => ({ status: 'live', value: { absolutePath: '/notes/visual.md' } }),
+  useResource: () => ({ status: 'live', value: { absolutePath: '/notes/示例.md' } }),
   extras: registry,
   loadChunk: async (specifier) => ({ renderTeX: (tex) => tex, source: specifier }),
   menuBridge: { open() {}, run: null },
