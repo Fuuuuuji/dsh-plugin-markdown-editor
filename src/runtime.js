@@ -12,6 +12,8 @@ export const SAVE_ROUTE = 'api/markdown-editor.save'
 export const ASSET_ROUTE = 'api/markdown-editor.asset'
 /** Authenticated Host route for native opening of a local attachment. */
 export const OPEN_ROUTE = 'api/markdown-editor.open'
+/** Authenticated Host route for deleting unreferenced assets. */
+export const DELETE_ROUTE = 'api/markdown-editor.delete'
 
 /**
  * Unwrap one Client Remote result into its value or a thrown failure.
@@ -109,6 +111,33 @@ async function postOpen(body) {
 }
 
 /**
+ * Delete unreferenced files under one document's assets directory.
+ * @param {object} body - request body.
+ * @returns {Promise<{ ok: true, deleted: string[] } | { ok: false, status: number, code?: string, message?: string }>} the outcome.
+ */
+async function postDelete(body) {
+  try {
+    const response = await fetch(DELETE_ROUTE, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const result = await response.json().catch(() => ({}))
+    if (response.ok && result.ok === true && Array.isArray(result.deleted)) {
+      return { ok: true, deleted: result.deleted }
+    }
+    return {
+      ok: false,
+      status: response.status,
+      code: typeof result.code === 'string' ? result.code : undefined,
+      message: typeof result.message === 'string' ? result.message : undefined,
+    }
+  } catch {
+    return { ok: false, status: 0, code: 'offline' }
+  }
+}
+
+/**
  * Build the runtime object handed to the lazily loaded editor body.
  * @param {import('@deepseek-ai/cordis').Context} ctx - client plugin context.
  * @returns {object} the runtime.
@@ -169,6 +198,12 @@ export function createRuntime(ctx) {
      * @returns {Promise<object>} the outcome.
      */
     openFilePath: (request) => postOpen(request),
+    /**
+     * Delete files under one document's assets directory.
+     * @param {object} request - `{ sessionId, documentPath, paths }`.
+     * @returns {Promise<object>} the outcome.
+     */
+    deleteAssets: (request) => postDelete(request),
     /**
      * Create one new file (conflict backups and copies).
      * @param {object} request - `{ sessionId, path, text }`.

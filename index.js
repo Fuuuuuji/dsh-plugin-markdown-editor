@@ -30,6 +30,11 @@
  *   body: { sessionId, documentPath, sourcePath }
  *   200:  { ok: true }                 handed to the Host desktop's default app
  *   503:  { code: 'unavailable' }      deployment cannot open native paths
+ *
+ * Route: POST /api/markdown-editor.delete
+ *   body: { sessionId, documentPath, paths[] }
+ *   200:  { ok: true, deleted: string[] }
+ *   Only files under the document's sibling assets/ directory are accepted.
  */
 
 import { createHash } from 'node:crypto'
@@ -44,6 +49,8 @@ const SAVE_PATH = '/api/markdown-editor.save'
 const ASSET_PATH = '/api/markdown-editor.asset'
 /** Authenticated exact route for opening one local attachment on the Host desktop. */
 const OPEN_PATH = '/api/markdown-editor.open'
+/** Authenticated exact route for deleting unreferenced files under assets/. */
+const DELETE_PATH = '/api/markdown-editor.delete'
 
 /** Largest UTF-8 document this route will publish. */
 const MAX_TEXT_BYTES = 4 * 1024 * 1024
@@ -82,6 +89,12 @@ export function apply(ctx) {
     requestBody: 'buffered',
     fetch: (request) => openLinkedFile(ctx, request),
   }), 'markdown-editor: open route')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: DELETE_PATH,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: (request) => deleteAssets(ctx, request),
+  }), 'markdown-editor: delete assets route')
 }
 
 /**
@@ -422,6 +435,62 @@ async function openLinkedFile(ctx, request) {
     }
     await desktop.open({ path: ctx.fs.processPath(sourceTarget), action: 'open' }, signal)
     return json(200, { ok: true })
+  } catch (error) {
+    const failure = failureOf(error)
+    return json(failure.status, { code: failure.code, message: failure.message })
+  }
+}
+
+/**
+ * Delete explicitly listed files from one document's sibling assets directory.
+ * The caller sends only files its organizer found unreferenced; this route
+ * still confines every deletion to `<document dir>/assets/`.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host plugin context.
+ * @param {Request} request - authenticated exact-route request.
+ * @returns {Promise<Response>} the deletion outcome.
+ */
+async function deleteAssets(ctx, request) {
+  let body
+  try {
+    body = await request.json()
+  } catch {
+    return json(400, { code: 'bad-request', message: 'expected a JSON body' })
+  }
+  if (typeof body !== 'object' || body === null) {
+    return json(400, { code: 'bad-request', message: 'expected a JSON object' })
+  }
+  const { sessionId, documentPath, paths } = body
+  if (typeof sessionId !== 'string' || sessionId.length === 0
+    || typeof documentPath !== 'string' || documentPath.length === 0
+    || !Array.isArray(paths) || paths.length === 0 || paths.length > 1000
+    || paths.some((path) => typeof path !== 'string' || path.length === 0)) {
+    return json(400, { code: 'bad-request', message: 'sessionId, documentPath, and a paths array are required' })
+  }
+  const session = ctx.sessions.get(sessionId)
+  if (session === undefined) {
+    return json(404, { code: 'missing', message: 'session not found' })
+  }
+  const signal = request.signal
+  const cwd = session.header.cwd ?? ctx.sandboxPolicy.workspaceRoot
+  try {
+    const root = await ctx.fs.resolve(cwd, { signal })
+    const documentTarget = await ctx.fs.resolve(documentPath, { cwd, signal })
+    if (documentTarget.targetKey !== root.targetKey && !ctx.fs.contains(root, documentTarget)) {
+      return json(403, { code: 'denied', message: 'document is outside the workspace root' })
+    }
+    const documentDirectory = dirname(ctx.fs.processPath(documentTarget))
+    const assetsTarget = await ctx.fs.resolve(join(documentDirectory, 'assets'), { signal })
+    const sandboxPolicy = ctx.sandboxPolicy.resolve({ session })
+    const deleted = []
+    for (const path of paths) {
+      const target = await ctx.fs.resolve(path, { cwd: documentDirectory, signal })
+      if (target.targetKey !== assetsTarget.targetKey && !ctx.fs.contains(assetsTarget, target)) {
+        return json(403, { code: 'denied', message: 'only files under assets/ may be deleted' })
+      }
+      await ctx.fs.deleteFile(target, undefined, signal, sandboxPolicy)
+      deleted.push(path)
+    }
+    return json(200, { ok: true, deleted })
   } catch (error) {
     const failure = failureOf(error)
     return json(failure.status, { code: failure.code, message: failure.message })

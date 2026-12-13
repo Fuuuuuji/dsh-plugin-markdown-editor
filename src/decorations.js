@@ -208,14 +208,35 @@ class FileWidget extends WidgetType {
     wrap.tabIndex = 0
     const icon = document.createElement('span')
     icon.className = 'mde-file-icon'
-    icon.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5"/></svg>'
+    const iconStyle = {
+      js: ['#1a1a1a', '#f7df1e'],
+      json: ['#6b5200', '#f7df1e'],
+      ts: ['#ffffff', '#3178c6'],
+      md: ['#ffffff', '#5b5bd6'],
+      pdf: ['#ffffff', '#dc2626'],
+      zip: ['#ffffff', '#6b7280'],
+      rar: ['#ffffff', '#6b7280'],
+      '7z': ['#ffffff', '#6b7280'],
+      doc: ['#ffffff', '#2563eb'],
+      docx: ['#ffffff', '#2563eb'],
+      xls: ['#ffffff', '#15803d'],
+      xlsx: ['#ffffff', '#15803d'],
+      ppt: ['#ffffff', '#c2410c'],
+      pptx: ['#ffffff', '#c2410c'],
+    }[this.extension] ?? ['var(--dsw-alias-label-secondary)', 'var(--dsw-alias-bg-layer-2)']
+    icon.style.color = iconStyle[0]
+    icon.style.background = iconStyle[1]
+    icon.textContent = (this.extension || 'file').slice(0, 5).toUpperCase()
+    const body = document.createElement('span')
+    body.className = 'mde-file-body'
     const name = document.createElement('span')
     name.className = 'mde-file-name'
     name.textContent = this.name
-    const extension = document.createElement('span')
-    extension.className = 'mde-file-ext'
-    extension.textContent = (this.extension || 'file').slice(0, 5).toUpperCase()
-    wrap.append(icon, name, extension)
+    const meta = document.createElement('span')
+    meta.className = 'mde-file-meta'
+    meta.textContent = this.extension === undefined ? '文件' : `${this.extension.toUpperCase()} 文件`
+    body.append(name, meta)
+    wrap.append(icon, body)
     const open = () => {
       if (typeof this.env?.onFileOpen === 'function') {
         this.env.onFileOpen(this.href, this.destination)

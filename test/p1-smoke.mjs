@@ -1042,7 +1042,7 @@ await new Promise((resolve) => setTimeout(resolve, 30))
 const fileCards = fileView.contentDOM.querySelectorAll('.mde-file')
 assert.equal(fileCards.length, 2, 'file links and non-image image syntax render as file cards')
 assert.ok(fileCards[0].textContent.includes('data.zip'), 'the file card shows the basename')
-assert.ok(fileCards[0].querySelector('.mde-file-icon svg') !== null, 'the file card shows a native-style file icon')
+assert.ok(fileCards[0].querySelector('.mde-file-icon')?.textContent.includes('ZIP'), 'the file card shows a native-style file icon')
 fileCards[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
 await new Promise((resolve) => setTimeout(resolve, 340))
 assert.equal(fileOpenCalls.length, 1, 'single click opens through the file-open callback')
@@ -2127,6 +2127,7 @@ attachContainer.remove()
 const organizeContainer = document.createElement('div')
 document.body.appendChild(organizeContainer)
 const organizeMoves = []
+const organizerDeletes = []
 let organizeView
 const organizeDoc = '# 风险与收益\n\n![one](images/one.png)\n\n![remote](https://example.com/x.png)\n\n![two](assets/two.png)\n\n[archive](files/data.zip)\n\n[note](other.md)\n'
 const organizeRuntime = {
@@ -2134,6 +2135,19 @@ const organizeRuntime = {
   statFile: async () => ({ version: 'v1', bytes: organizeDoc.length }),
   saveFile: async () => ({ ok: true, version: 'v2' }),
   createFile: async () => ({ ok: true, version: 'v2' }),
+  listDirectory: async (sessionId, path) => {
+    if (path.endsWith('/assets')) {
+      return { entries: [
+        { name: '风险与收益_9.png', type: 'file', size: 4 },
+        { name: 'two.png', type: 'file', size: 4 },
+      ] }
+    }
+    return { entries: [{ name: '风险与收益.md', type: 'file', size: organizeDoc.length }] }
+  },
+  deleteAssets: async (request) => {
+    organizerDeletes.push(...request.paths)
+    return { ok: true, deleted: request.paths }
+  },
   moveAsset: async (request) => {
     organizeMoves.push(request)
     const extension = request.sourcePath.split('.').pop() ?? 'bin'
@@ -2177,6 +2191,8 @@ assert.ok(organizedText.includes('![two](assets/风险与收益_2.png)'), 'the s
 assert.ok(organizedText.includes('[archive](assets/风险与收益_3.zip)'), 'a file link is rewritten too')
 assert.ok(organizedText.includes('https://example.com/x.png'), 'remote image links are left untouched')
 assert.ok(organizedText.includes('[note](other.md)'), 'links to other Markdown notes are left untouched')
+assert.ok(organizerDeletes.includes('assets/风险与收益_9.png'), 'unreferenced assets are deleted')
+assert.ok(!organizerDeletes.includes('assets/two.png'), 'referenced assets are kept')
 await act(async () => { organizeRoot.unmount() })
 organizeContainer.remove()
 
@@ -2460,7 +2476,11 @@ const hostCtx = {
   fs: {
     async resolve(path) { return { targetKey: path, displayPath: path } },
     processPath(target) { return target.targetKey },
-    contains(root, child) { return !(hostBodies.outside === true && child.targetKey.includes('outside')) },
+    contains(root, child) {
+      if (hostBodies.outside === true && child.targetKey.includes('outside')) return false
+      if (root.targetKey.endsWith('/assets')) return child.targetKey.startsWith(`${root.targetKey}/`)
+      return true
+    },
     async writeText(target, text, intent, signal, policy) {
       if (hostBodies.fail === 'stale') {
         const error = new Error('stale')
@@ -2487,11 +2507,13 @@ host.apply(hostCtx)
 const route = routes.get('/api/markdown-editor.save')
 const assetRoute = routes.get('/api/markdown-editor.asset')
 const openRoute = routes.get('/api/markdown-editor.open')
+const deleteRoute = routes.get('/api/markdown-editor.delete')
 assert.equal(route.path, '/api/markdown-editor.save')
 assert.deepEqual(route.methods, ['POST'])
 assert.equal(assetRoute.path, '/api/markdown-editor.asset')
 assert.deepEqual(assetRoute.methods, ['POST'])
 assert.equal(openRoute.path, '/api/markdown-editor.open')
+assert.equal(deleteRoute.path, '/api/markdown-editor.delete')
 const post = async (body) => {
   const response = await route.fetch(new Request('http://127.0.0.1:64546/api/markdown-editor.save', {
     method: 'POST',
@@ -2510,6 +2532,14 @@ const postAsset = async (body) => {
 }
 const postOpen = async (body) => {
   const response = await openRoute.fetch(new Request('http://127.0.0.1:64546/api/markdown-editor.open', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }))
+  return { status: response.status, body: await response.json() }
+}
+const postDelete = async (body) => {
+  const response = await deleteRoute.fetch(new Request('http://127.0.0.1:64546/api/markdown-editor.delete', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -2595,6 +2625,12 @@ const opened = await postOpen({ sessionId: 'sess-1', documentPath: 'n/a.md', sou
 assert.equal(opened.status, 200)
 assert.equal(openedFiles.at(-1).action, 'open')
 assert.ok(openedFiles.at(-1).path.endsWith('assets/archive.zip'))
+const deletedAssets = await postDelete({ sessionId: 'sess-1', documentPath: 'n/a.md', paths: ['n/assets/unused.png'] })
+assert.equal(deletedAssets.status, 200)
+assert.deepEqual(deletedAssets.body.deleted, ['n/assets/unused.png'])
+assert.ok(sourceDeletes.some((path) => path.endsWith('assets/unused.png')))
+assert.equal((await postDelete({ sessionId: 'sess-1', documentPath: 'n/a.md', paths: ['notes/other.md'] })).status, 403)
+
 
 
 

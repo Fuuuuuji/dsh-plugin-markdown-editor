@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.9.0] - 2026-12-13
+
+### Added
+
+- Path organization removes files in the sibling `assets/` directory that no Markdown note in the same directory references, before renumbering the used files by document order.
+- Sibling notes are scanned so a shared assets directory never loses another note's files.
+- File cards now use a native two-line layout: colored file-type tile, file name, and an extension/type line.
+
 ## [2.8.2] - 2026-12-13
 
 ### Added

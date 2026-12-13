@@ -625,6 +625,25 @@ function collectDocumentFiles(text) {
   return files
 }
 
+/**
+ * Collect the basenames of every local image/file reference in one Markdown
+ * document. Used to protect assets that are still referenced by a sibling note.
+ * @param {string} text - Markdown source.
+ * @returns {Set<string>} referenced asset basenames.
+ */
+function collectAssetReferences(text) {
+  const names = new Set()
+  const pattern = /!?\[[^\]\n]*\]\(([^)\s]+)\)/gu
+  let match
+  while ((match = pattern.exec(text)) !== null) {
+    const path = localFilePath(match[1])
+    if (path === undefined) continue
+    const name = path.replace(/\\/gu, '/').split('/').pop()
+    if (name !== undefined && name.length > 0) names.add(name)
+  }
+  return names
+}
+
 /* ------------------------------------------------------------------ */
 /* Drafts (localStorage)                                              */
 /* ------------------------------------------------------------------ */
@@ -855,12 +874,13 @@ const CSS_TEXT = `
 .mde-cm .mde-rule { color: var(--dsw-alias-border-l2); letter-spacing: 0.15em; }
 .mde-cm .mde-frontmatter { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-family: var(--mde-font-mono); font-size: 0.82em; line-height: 2.13; border-left: 3px solid var(--dsw-alias-border-l1); padding-left: 10px; }
 .mde-cm .mde-image img { max-width: 100%; border-radius: 6px; vertical-align: bottom; cursor: zoom-in; }
-.mde-file { display: inline-flex; align-items: center; gap: 8px; max-width: min(100%, 420px); margin: 2px 0; padding: 6px 10px 6px 7px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); vertical-align: middle; cursor: pointer; box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); }
+.mde-file { display: inline-flex; align-items: center; gap: 10px; max-width: min(100%, 420px); margin: 2px 0; padding: 7px 12px 7px 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); vertical-align: middle; cursor: pointer; }
 .mde-file:hover { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); }
 .mde-file:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 2px; }
-.mde-file-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
-.mde-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.35; }
-.mde-file-ext { flex: 0 0 auto; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font: 500 10px/1 var(--mde-font-ui); letter-spacing: .04em; }
+.mde-file-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 7px; font: 700 10px/1 var(--mde-font-ui); letter-spacing: .02em; }
+.mde-file-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mde-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.3; }
+.mde-file-meta { color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font: 400 11px/1.2 var(--mde-font-ui); }
 /* Extended-syntax widgets render seamlessly in the document flow: no card
    chrome. Clicking one reveals its source (extra widgets dispatch the cursor). */
 .mde-cm .mde-extra { white-space: normal; cursor: text; }
@@ -5465,6 +5485,49 @@ export function EditorBody(props) {
   }, [importFiles])
 
   /**
+   * Delete files in the document's sibling assets directory that no Markdown
+   * document in the same directory references.
+   * @param {{ sessionId: string, path: string }} current - document coordinates.
+   * @param {string} text - current document source.
+   * @returns {Promise<{ deleted: number, failed: boolean }>} cleanup outcome.
+   */
+  const cleanupUnusedAssets = useCallback(async (current, text) => {
+    if (typeof runtime.listDirectory !== 'function' || typeof runtime.deleteAssets !== 'function') {
+      return { deleted: 0, failed: false }
+    }
+    const parts = splitPath(current.path)
+    const references = collectAssetReferences(text)
+    try {
+      const files = await runtime.listDirectory(current.sessionId, parts.dir)
+      let scanned = 0
+      for (const entry of Array.isArray(files?.entries) ? files.entries : []) {
+        if (scanned >= 100) break
+        if (entry.type !== 'file' || entry.name === parts.base || !/\.(?:md|markdown)$/iu.test(entry.name)) continue
+        scanned += 1
+        const sibling = await runtime.readFile(current.sessionId, joinPath(parts.dir, entry.name))
+        const decoded = decodeBytes(sibling.data)
+        for (const name of collectAssetReferences(decoded.text)) references.add(name)
+      }
+      const assets = await runtime.listDirectory(current.sessionId, joinPath(parts.dir, 'assets'))
+      const unused = (Array.isArray(assets?.entries) ? assets.entries : [])
+        .filter((entry) => entry.type === 'file' && typeof entry.name === 'string'
+          && !entry.name.startsWith('.') && !references.has(entry.name))
+        .map((entry) => `assets/${entry.name}`)
+      if (unused.length === 0) return { deleted: 0, failed: false }
+      const result = await runtime.deleteAssets({
+        sessionId: current.sessionId,
+        documentPath: current.path,
+        paths: unused,
+      })
+      return result.ok
+        ? { deleted: result.deleted.length, failed: false }
+        : { deleted: 0, failed: true }
+    } catch {
+      return { deleted: 0, failed: true }
+    }
+  }, [runtime])
+
+  /**
    * Move the document's local images and files into its assets directory,
    * rename them in appearance order, and rewrite their links in one transaction.
    * @returns {Promise<void>} completion.
@@ -5476,6 +5539,7 @@ export function EditorBody(props) {
     setOrganizing(true)
     try {
       const stem = assetStemForDocument(current.path)
+      const cleanup = await cleanupUnusedAssets(current, view.state.doc.toString())
       const moved = new Map()
       const replacements = []
       const failures = []
@@ -5524,8 +5588,10 @@ export function EditorBody(props) {
       if (replacements.length > 0) {
         view.dispatch({ changes: replacements.sort((left, right) => right.from - left.from) })
       }
+      const cleaned = cleanup.deleted > 0 ? `；${t('image.cleaned')}${cleanup.deleted}` : ''
       if (failures.length === 0) {
-        patch({ message: '', notice: replacements.length === 0 ? t('image.organizeNone') : `${t('image.organized')}${replacements.length}` })
+        const done = replacements.length > 0 ? `${t('image.organized')}${replacements.length}` : ''
+        patch({ message: '', notice: `${done}${cleaned}` || t('image.organizeNone') })
       } else {
         const details = failures.slice(0, 3)
           .map((failure) => `${failure.source}（${organizeFailureReason(t, failure)}）`)
@@ -5533,7 +5599,7 @@ export function EditorBody(props) {
         const suffix = failures.length > 3 ? `；等 ${failures.length} 个` : ''
         patch({
           message: `${t('image.organizeFailed')}：${failures.length}`,
-          notice: `${t('image.unmoved')}${details}${suffix}`,
+          notice: `${t('image.unmoved')}${details}${suffix}${cleaned}`,
         })
       }
     } catch (error) {
@@ -5541,7 +5607,7 @@ export function EditorBody(props) {
     } finally {
       setOrganizing(false)
     }
-  }, [patch, runtime, t])
+  }, [cleanupUnusedAssets, patch, runtime, t])
 
   /** Discard local edits and adopt what is on disk. */
   const loadExternal = useCallback(async () => {
