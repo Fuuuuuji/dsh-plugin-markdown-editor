@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.6.1] - 2026-12-13
+
+### Fixed
+
+- Path organization failures now name the file and the reason (missing, outside workspace/permission, target exists, unsupported type, too large, Host offline) instead of only showing a count.
+- Organizer messages now say “文件” rather than “图片”, matching image and attachment support.
+
 ## [2.6.0] - 2026-12-13
 
 ### Added

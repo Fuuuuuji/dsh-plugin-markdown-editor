@@ -458,6 +458,25 @@ function assetStemForDocument(path) {
 }
 
 /**
+ * Human-readable reason for one failed file move.
+ * @param {(key: string) => string} t - translator.
+ * @param {{ code?: string, message?: string } | undefined} failure - Host failure.
+ * @returns {string} reason text.
+ */
+function organizeFailureReason(t, failure) {
+  const key = {
+    missing: 'image.reason.missing',
+    denied: 'image.reason.denied',
+    exists: 'image.reason.exists',
+    unsupported: 'image.reason.unsupported',
+    'too-large': 'image.reason.tooLarge',
+    offline: 'image.reason.offline',
+  }[failure?.code]
+  if (key !== undefined) return t(key)
+  return failure?.message ?? failure?.code ?? t('image.reason.other')
+}
+
+/**
  * Decode one authored local image destination. Remote images, fragments and
  * data URIs return undefined because there is no file to move.
  * @param {string} destination - Markdown destination.
@@ -5257,8 +5276,8 @@ export function EditorBody(props) {
       const stem = assetStemForDocument(current.path)
       const moved = new Map()
       const replacements = []
+      const failures = []
       let sequence = 1
-      let failed = 0
       for (const occurrence of collectDocumentFiles(view.state.doc.toString())) {
         const source = localFilePath(occurrence.destination)
         if (source === undefined) continue
@@ -5276,7 +5295,7 @@ export function EditorBody(props) {
             sequence += 1
           }
           if (!result?.ok) {
-            failed += 1
+            failures.push({ source, code: result?.code, message: result?.message })
             continue
           }
           moved.set(source, result)
@@ -5289,10 +5308,17 @@ export function EditorBody(props) {
       if (replacements.length > 0) {
         view.dispatch({ changes: replacements.sort((left, right) => right.from - left.from) })
       }
-      if (failed === 0) {
+      if (failures.length === 0) {
         patch({ message: '', notice: replacements.length === 0 ? t('image.organizeNone') : `${t('image.organized')}${replacements.length}` })
       } else {
-        patch({ message: `${t('image.organizeFailed')}: ${failed}`, notice: replacements.length === 0 ? '' : `${t('image.organized')}${replacements.length}` })
+        const details = failures.slice(0, 3)
+          .map((failure) => `${failure.source}（${organizeFailureReason(t, failure)}）`)
+          .join('；')
+        const suffix = failures.length > 3 ? `；等 ${failures.length} 个` : ''
+        patch({
+          message: `${t('image.organizeFailed')}：${failures.length}`,
+          notice: `${t('image.unmoved')}${details}${suffix}`,
+        })
       }
     } catch (error) {
       patch({ message: `${t('image.organizeFailed')}: ${messageOf(error)}`, notice: '' })

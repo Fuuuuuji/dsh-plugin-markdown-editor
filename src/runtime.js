@@ -43,7 +43,12 @@ async function postSave(body) {
     })
     const result = await response.json().catch(() => ({}))
     if (response.ok) return { ok: true, version: typeof result.version === 'string' ? result.version : '' }
-    return { ok: false, status: response.status, code: typeof result.code === 'string' ? result.code : undefined }
+    return {
+      ok: false,
+      status: response.status,
+      code: typeof result.code === 'string' ? result.code : undefined,
+      message: typeof result.message === 'string' ? result.message : undefined,
+    }
   } catch {
     return { ok: false, status: 0, code: 'offline' }
   }
@@ -65,7 +70,12 @@ async function postAsset(body) {
     if (response.ok && result.ok === true && typeof result.path === 'string') {
       return { ok: true, path: result.path, name: String(result.name ?? ''), bytes: Number(result.bytes ?? 0) }
     }
-    return { ok: false, status: response.status, code: typeof result.code === 'string' ? result.code : undefined }
+    return {
+      ok: false,
+      status: response.status,
+      code: typeof result.code === 'string' ? result.code : undefined,
+      message: typeof result.message === 'string' ? result.message : undefined,
+    }
   } catch {
     return { ok: false, status: 0, code: 'offline' }
   }
