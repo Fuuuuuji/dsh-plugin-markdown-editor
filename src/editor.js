@@ -874,7 +874,7 @@ const CSS_TEXT = `
 .mde-cm .mde-rule { color: var(--dsw-alias-border-l2); letter-spacing: 0.15em; }
 .mde-cm .mde-frontmatter { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-family: var(--mde-font-mono); font-size: 0.82em; line-height: 2.13; border-left: 3px solid var(--dsw-alias-border-l1); padding-left: 10px; }
 .mde-cm .mde-image img { max-width: 100%; border-radius: 6px; vertical-align: bottom; cursor: zoom-in; }
-.mde-file { display: inline-flex; align-items: center; gap: 10px; max-width: min(100%, 420px); margin: 2px 0; padding: 7px 12px 7px 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); vertical-align: middle; cursor: pointer; }
+.mde-file { display: flex; align-items: center; gap: 10px; width: 100%; max-width: none; box-sizing: border-box; margin: 4px 0; padding: 8px 12px 8px 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); cursor: pointer; }
 .mde-file:hover { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); }
 .mde-file:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 2px; }
 .mde-file-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 7px; font: 700 10px/1 var(--mde-font-ui); letter-spacing: .02em; }
@@ -5540,49 +5540,74 @@ export function EditorBody(props) {
     try {
       const stem = assetStemForDocument(current.path)
       const cleanup = await cleanupUnusedAssets(current, view.state.doc.toString())
-      const moved = new Map()
+      const sourceOrder = []
+      const seenSources = new Set()
+      const occurrences = collectDocumentFiles(view.state.doc.toString())
+      for (const occurrence of occurrences) {
+        const source = localFilePath(occurrence.destination)
+        if (source === undefined || seenSources.has(source)) continue
+        seenSources.add(source)
+        sourceOrder.push(source)
+      }
       const replacements = []
       const failures = []
-      let sequence = 1
       let outsideAsked = false
-      for (const occurrence of collectDocumentFiles(view.state.doc.toString())) {
-        const source = localFilePath(occurrence.destination)
-        if (source === undefined) continue
-        let result = moved.get(source)
-        if (result === undefined) {
-          for (let attempt = 0; attempt < 64; attempt += 1) {
-            result = await runtime.moveAsset({
-              sessionId: current.sessionId,
-              documentPath: current.path,
-              sourcePath: source,
-              fileName: `${stem}_${sequence}`,
-              exactName: true,
-            })
-            if (result.ok || result.code !== 'exists') break
-            sequence += 1
-          }
-          if (!result?.ok && result.code === 'denied' && !outsideAsked) {
-            outsideAsked = true
-            if (typeof globalThis.confirm === 'function' && globalThis.confirm(t('image.outsideConfirm')) === true) {
-              result = await runtime.moveAsset({
-                sessionId: current.sessionId,
-                documentPath: current.path,
-                sourcePath: source,
-                fileName: `${stem}_${sequence}`,
-                exactName: true,
-                allowOutsideSource: true,
-              })
-            }
-          }
-          if (!result?.ok) {
-            failures.push({ source, code: result?.code, message: result?.message })
-            continue
-          }
-          moved.set(source, result)
-          sequence += 1
+      const move = async (sourcePath, fileName, allowOutside = false) => {
+        let result = await runtime.moveAsset({
+          sessionId: current.sessionId,
+          documentPath: current.path,
+          sourcePath,
+          fileName,
+          exactName: true,
+          ...(allowOutside ? { allowOutsideSource: true } : {}),
+        })
+        if (!result.ok && result.code === 'denied' && !outsideAsked
+          && typeof globalThis.confirm === 'function'
+          && globalThis.confirm(t('image.outsideConfirm')) === true) {
+          outsideAsked = true
+          result = await runtime.moveAsset({
+            sessionId: current.sessionId,
+            documentPath: current.path,
+            sourcePath,
+            fileName,
+            exactName: true,
+            allowOutsideSource: true,
+          })
         }
-        if (result.path !== occurrence.destination) {
-          replacements.push({ from: occurrence.from, to: occurrence.to, insert: result.path })
+        return result
+      }
+      // Stage every referenced source under a unique temporary name first, so
+      // an existing canonical name never blocks the appearance-order rename.
+      const runTag = Date.now().toString(36)
+      const staged = []
+      for (const [index, source] of sourceOrder.entries()) {
+        let stagedResult
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          stagedResult = await move(source, `${stem}_tmp_${runTag}_${index + 1}${attempt === 0 ? '' : `_${attempt}`}`)
+          if (stagedResult.ok || stagedResult.code !== 'exists') break
+        }
+        if (!stagedResult?.ok) {
+          failures.push({ source, code: stagedResult?.code, message: stagedResult?.message })
+          continue
+        }
+        staged.push({ source, index, path: stagedResult.path })
+      }
+      const finalPaths = new Map()
+      for (const entry of staged) {
+        const result = await move(entry.path, `${stem}_${entry.index + 1}`)
+        if (!result.ok) {
+          failures.push({ source: entry.source, code: result?.code, message: result?.message })
+          finalPaths.set(entry.source, entry.path)
+          continue
+        }
+        finalPaths.set(entry.source, result.path)
+      }
+      for (const occurrence of occurrences) {
+        const source = localFilePath(occurrence.destination)
+        const finalPath = source === undefined ? undefined : finalPaths.get(source)
+        if (finalPath === undefined) continue
+        if (finalPath !== occurrence.destination) {
+          replacements.push({ from: occurrence.from, to: occurrence.to, insert: finalPath })
         }
       }
       if (replacements.length > 0) {

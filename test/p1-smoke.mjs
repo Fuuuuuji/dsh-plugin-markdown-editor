@@ -2151,12 +2151,8 @@ const organizeRuntime = {
   moveAsset: async (request) => {
     organizeMoves.push(request)
     const extension = request.sourcePath.split('.').pop() ?? 'bin'
-    return {
-      ok: true,
-      path: `assets/风险与收益_${organizeMoves.length}.${extension}`,
-      name: `风险与收益_${organizeMoves.length}.${extension}`,
-      moved: true,
-    }
+    const name = `${request.fileName}.${extension}`
+    return { ok: true, path: `assets/${name}`, name, moved: true }
   },
 }
 let organizeRoot
@@ -2179,12 +2175,12 @@ assert.ok(organizeButton !== undefined, 'the header exposes the path-organize bu
 assert.ok(organizeContainer.querySelector('.mde-file-input') !== null, 'the header exposes the file picker')
 await act(async () => {
   organizeButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-  await new Promise((resolve) => setTimeout(resolve, 140))
+  await new Promise((resolve) => setTimeout(resolve, 500))
 })
-assert.equal(organizeMoves.length, 3, 'local images and file links are moved, while remote and note links are skipped')
-assert.deepEqual(organizeMoves.map((move) => move.sourcePath), ['images/one.png', 'assets/two.png', 'files/data.zip'], 'local files are processed in appearance order')
-assert.deepEqual(organizeMoves.map((move) => move.fileName), ['风险与收益_1', '风险与收益_2', '风险与收益_3'], 'ordered names start at one')
-assert.deepEqual(organizeMoves.map((move) => move.exactName), [true, true, true])
+assert.equal(organizeMoves.length, 6, 'each local file is staged to a temporary name and then moved to its ordered name')
+assert.deepEqual(organizeMoves.slice(0, 3).map((move) => move.sourcePath), ['images/one.png', 'assets/two.png', 'files/data.zip'], 'local files are staged in appearance order')
+assert.deepEqual(organizeMoves.slice(3).map((move) => move.fileName), ['风险与收益_1', '风险与收益_2', '风险与收益_3'], 'ordered final names start at one')
+assert.deepEqual(organizeMoves.map((move) => move.exactName), [true, true, true, true, true, true])
 const organizedText = organizeView.state.doc.toString()
 assert.ok(organizedText.includes('![one](assets/风险与收益_1.png)'), 'the first image link is rewritten')
 assert.ok(organizedText.includes('![two](assets/风险与收益_2.png)'), 'the second image link is rewritten')

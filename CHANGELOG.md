@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.9.1] - 2026-12-13
+
+### Fixed
+
+- Path organization now stages every referenced file under a temporary name before assigning final `<document>_<n>` names. Existing canonical names no longer block appearance-order renumbering.
+- Old unreferenced assets are removed before staging, so cleanup and renumbering work in one pass.
+- File cards now use the full content row, with a native two-line layout: colored type tile, file name and type line.
+
 ## [2.9.0] - 2026-12-13
 
 ### Added
