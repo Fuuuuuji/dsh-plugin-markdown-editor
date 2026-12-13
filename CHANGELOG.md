@@ -2,6 +2,12 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.2] - 2026-12-13
+
+### Changed
+
+- Restored the original light header row color; removed the dark first-column fill. Hovered rows/columns use a slightly deeper light gray than the header row; the current cell stays pale yellow.
+
 ## [3.2.1] - 2026-12-13
 
 ### Changed
