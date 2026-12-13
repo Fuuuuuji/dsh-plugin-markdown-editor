@@ -300,6 +300,13 @@ const ambiguousRuntime = {
 }
 assert.equal(await internals.findRenamedFile(ambiguousRuntime, 'sess-1', 'notes/old.md', renameExpected, undefined), undefined, 'ambiguous matches are not followed')
 assert.equal(await internals.findRenamedFile({}, 'sess-1', 'notes/old.md', renameExpected, undefined), undefined, 'missing list API is tolerated')
+const fallbackRuntime = {
+  listDirectory: async () => ({ entries: [{ name: '深度学习基础.md', type: 'file', size: 9 }] }),
+  readFile: async () => ({ data: new TextEncoder().encode('new note'), version: 'v3', bytes: 8 }),
+}
+const fallback = await internals.findRenamedFile(fallbackRuntime, 'sess-1', '深度学习/基础.md', undefined, undefined, undefined, true)
+assert.deepEqual(fallback?.target, { sessionId: 'sess-1', path: '深度学习/深度学习基础.md' }, 'a unique similarly named sibling is followed')
+assert.equal((await internals.findRenamedFile(fallbackRuntime, 'sess-1', '深度学习/基础.md', undefined, undefined, undefined, false)), undefined, 'name fallback stays off for live-buffer matching')
 
 /* ---------------- encoding helpers ---------------- */
 assert.deepEqual(internals.decodeBytes(new TextEncoder().encode('# a\r\nb\r\n')), { text: '# a\nb\n', eol: '\r\n', bom: false })
@@ -1990,6 +1997,62 @@ assert.deepEqual(renameSaves.slice(0, 2), ['notes/original.md', 'notes/renamed.m
 assert.equal(renameBodyContainer.querySelector('.mde-conflict'), null, 'following the rename clears the conflict state')
 await act(async () => { renameBodyRoot.unmount() })
 renameBodyContainer.remove()
+
+/* ---------------- external rename after reopening the tab ---------------- */
+const reopenContainer = document.createElement('div')
+document.body.appendChild(reopenContainer)
+let reopenRenamed = false
+const reopenText = '# Reopen test\n\ncontent survives a rename\n'
+const reopenRuntime = {
+  readFile: async (sessionId, path) => {
+    if (path === 'notes/reopened.md') return { data: new TextEncoder().encode(reopenText), version: 'v7', bytes: reopenText.length }
+    if (reopenRenamed) throw Object.assign(new Error('not found'), { remoteFailure: { code: 'workspace-file/not-found' } })
+    return { data: new TextEncoder().encode(reopenText), version: 'v1', bytes: reopenText.length }
+  },
+  statFile: async (sessionId, path) => {
+    if (path === 'notes/reopened.md') return { version: 'v7', bytes: reopenText.length }
+    if (reopenRenamed) throw Object.assign(new Error('not found'), { remoteFailure: { code: 'workspace-file/not-found' } })
+    return { version: 'v1', bytes: reopenText.length }
+  },
+  listDirectory: async () => ({
+    entries: [
+      { name: 'original.md', type: 'file', size: reopenText.length },
+      { name: 'reopened.md', type: 'file', size: reopenText.length },
+    ],
+  }),
+  saveFile: async () => ({ ok: true, version: 'v8' }),
+  createFile: async () => ({ ok: true, version: 'v8' }),
+}
+const reopenProps = (tabId) => ({
+  content: { kind: 'renderer', revision: 0, loaded() {}, failed() {}, reload() {} },
+  resourceAddress: 'dsh-resource://file/session/sess-reopen/notes/original.md',
+  t: (key) => key,
+  useTabInfo: () => ({ tab: { id: tabId, actions: { openResource() {} } } }),
+  wrap: true,
+  runtime: reopenRuntime,
+  useResource: () => ({ status: 'live', value: { absolutePath: '/notes/original.md' } }),
+})
+let reopenRoot
+await act(async () => {
+  reopenRoot = createRoot(reopenContainer)
+  reopenRoot.render(React.createElement(chunkExports.EditorBody, reopenProps('reopen-first-tab')))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+})
+assert.ok(reopenContainer.querySelector('.cm-content')?.textContent.includes('Reopen test'), 'first mount records the file identity')
+await act(async () => { reopenRoot.unmount() })
+reopenContainer.replaceChildren()
+reopenRenamed = true
+await act(async () => {
+  reopenRoot = createRoot(reopenContainer)
+  reopenRoot.render(React.createElement(chunkExports.EditorBody, reopenProps('reopen-second-tab')))
+  await new Promise((resolve) => setTimeout(resolve, 80))
+})
+await new Promise((resolve) => setTimeout(resolve, 600))
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)) })
+assert.equal(reopenContainer.querySelector('.mde-center[role="alert"]'), null, 'a missing path does not become a read-failure screen when a fingerprint match exists')
+assert.ok(reopenContainer.querySelector('.cm-content')?.textContent.includes('content survives a rename'), 'the renamed document is opened after a tab remount')
+await act(async () => { reopenRoot.unmount() })
+reopenContainer.remove()
 
 /* ---------------- table cell editor overlay through the real body ---------------- */
 const tableBodyContainer = document.createElement('div')

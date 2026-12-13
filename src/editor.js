@@ -115,6 +115,82 @@ function joinPath(dir, name) {
 const MARKDOWN_FILE = /\.(?:md|markdown|mdown|mkd)$/iu
 /** Candidate reads are bounded so a large directory cannot stall recovery. */
 const MAX_RENAME_CANDIDATES = 40
+/** Last-known content fingerprint per file, used to find a renamed document after a reload. */
+const FILE_IDENTITY_PREFIX = 'dsh.markdown-editor.identity:'
+
+/**
+ * A compact content fingerprint for rename recovery.
+ * @param {string} text - document text.
+ * @returns {string} FNV-1a hash plus the character length.
+ */
+function textFingerprint(text) {
+  let hash = 2166136261
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `${(hash >>> 0).toString(36)}:${text.length}`
+}
+
+/**
+ * Remember the content identity of the file at one path.
+ * @param {{ sessionId: string, path: string }} target - file coordinates.
+ * @param {string} text - disk text.
+ * @param {number | undefined} bytes - byte size when known.
+ * @returns {void}
+ */
+function rememberFileIdentity(target, text, bytes) {
+  try {
+    globalThis.localStorage?.setItem(`${FILE_IDENTITY_PREFIX}${target.sessionId}:${target.path}`, JSON.stringify({
+      hash: textFingerprint(text),
+      ...(typeof bytes === 'number' ? { bytes } : {}),
+      savedAt: Date.now(),
+    }))
+  } catch {
+    // Identity caching is optional; rename recovery still works from the live buffer.
+  }
+}
+
+/**
+ * Read the remembered content identity of the file at one path.
+ * @param {{ sessionId: string, path: string }} target - file coordinates.
+ * @returns {{ hash: string, bytes?: number } | undefined} the identity.
+ */
+function readFileIdentity(target) {
+  try {
+    const raw = globalThis.localStorage?.getItem(`${FILE_IDENTITY_PREFIX}${target.sessionId}:${target.path}`)
+    if (raw === null || raw === undefined) return undefined
+    const parsed = JSON.parse(raw)
+    if (typeof parsed?.hash !== 'string') return undefined
+    return { hash: parsed.hash, bytes: typeof parsed.bytes === 'number' ? parsed.bytes : undefined }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Wait for a short recovery delay, honoring an abort signal.
+ * @param {number} ms - delay.
+ * @param {AbortSignal} signal - cancellation.
+ * @returns {Promise<void>} resolves after the delay.
+ */
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(new DOMException('aborted', 'AbortError'))
+      return
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    const abort = () => {
+      clearTimeout(timer)
+      reject(new DOMException('aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+  })
+}
 
 /**
  * Whether a failed read/stat/save means the path no longer exists.
@@ -132,18 +208,21 @@ function isMissingFileError(error) {
 }
 
 /**
- * Find one sibling Markdown file whose content still matches the document the
- * editor had on disk. The editor follows it only when exactly one file matches,
- * so a copy next to the original never receives edits meant for the original.
+ * Find one sibling Markdown file that is the renamed document. A live buffer
+ * matches by exact text; a reloaded editor matches the remembered content
+ * fingerprint; when neither exists, a unique similarly named candidate is used.
+ * The editor follows only when exactly one file qualifies.
  * @param {{ listDirectory: Function, readFile: Function }} runtime - editor runtime.
  * @param {string} sessionId - authorizing Session.
  * @param {string} oldPath - workspace path that disappeared.
- * @param {string} expectedText - disk text before the rename.
+ * @param {string | undefined} expectedText - disk text before the rename, when known.
  * @param {AbortSignal} signal - cancellation.
- * @returns {Promise<{ target: { sessionId: string, path: string }, version: string, bytes: number } | undefined>} the renamed document.
+ * @param {{ hash: string, bytes?: number } | undefined} identity - remembered content fingerprint.
+ * @param {boolean} allowNameFallback - use a unique similarly named sibling when no content matches.
+ * @returns {Promise<{ target: { sessionId: string, path: string }, version: string, bytes: number, text: string, eol: string, bom: boolean } | undefined>} the renamed document.
  */
-async function findRenamedFile(runtime, sessionId, oldPath, expectedText, signal) {
-  if (typeof expectedText !== 'string') return undefined
+async function findRenamedFile(runtime, sessionId, oldPath, expectedText, signal, identity, allowNameFallback = false) {
+  if (typeof expectedText !== 'string' && identity === undefined && !allowNameFallback) return undefined
   if (typeof runtime?.listDirectory !== 'function' || typeof runtime?.readFile !== 'function') return undefined
   const parts = splitPath(oldPath)
   let listing
@@ -155,6 +234,8 @@ async function findRenamedFile(runtime, sessionId, oldPath, expectedText, signal
   const entries = Array.isArray(listing?.entries) ? listing.entries : undefined
   if (entries === undefined) return undefined
   const matches = []
+  const candidates = []
+  const similar = []
   let inspected = 0
   for (const entry of entries) {
     if (inspected >= MAX_RENAME_CANDIDATES) break
@@ -170,19 +251,41 @@ async function findRenamedFile(runtime, sessionId, oldPath, expectedText, signal
       const path = joinPath(parts.dir, entry.name)
       const file = await runtime.readFile(sessionId, path, signal)
       const decoded = decodeBytes(file.data)
-      if (decoded.text === expectedText) {
-        matches.push({
-          target: { sessionId, path },
-          version: file.version,
-          bytes: typeof file.bytes === 'number' ? file.bytes : (file.data?.byteLength ?? 0),
-        })
+      const bytes = typeof file.bytes === 'number' ? file.bytes : (file.data?.byteLength ?? 0)
+      const candidate = {
+        target: { sessionId, path },
+        version: file.version,
+        bytes,
+        text: decoded.text,
+        eol: decoded.eol,
+        bom: decoded.bom,
+      }
+      candidates.push(candidate)
+      const contentMatches = typeof expectedText === 'string'
+        ? decoded.text === expectedText
+        : identity !== undefined
+          && textFingerprint(decoded.text) === identity.hash
+          && (identity.bytes === undefined || identity.bytes === bytes)
+      if (contentMatches) {
+        matches.push(candidate)
+      } else if (allowNameFallback) {
+        const oldStem = parts.stem.replace(/\s+/gu, ' ').trim().toLocaleLowerCase()
+        const candidateStem = splitPath(entry.name).stem.replace(/\s+/gu, ' ').trim().toLocaleLowerCase()
+        if (oldStem.length >= 2 && (candidateStem.includes(oldStem) || oldStem.includes(candidateStem))) {
+          similar.push(candidate)
+        }
       }
     } catch {
       // A concurrent rename or unreadable candidate simply does not match.
     }
     if (matches.length > 1) break
   }
-  return matches.length === 1 ? matches[0] : undefined
+  if (matches.length === 1) return matches[0]
+  if (matches.length > 1) return undefined
+  if (!allowNameFallback) return undefined
+  if (similar.length === 1) return similar[0]
+  if (similar.length > 1) return undefined
+  return candidates.length === 1 ? candidates[0] : undefined
 }
 
 /**
@@ -4494,6 +4597,26 @@ export function EditorBody(props) {
   }, [runtime])
 
   /**
+   * Read the document with short retries for transient missing paths, such as
+   * an iCloud materialization or a rename still settling on disk.
+   * @param {AbortSignal} signal - cancellation.
+   * @returns {Promise<{ text: string, version: string, bytes: number, eol: string, bom: boolean }>} the disk state.
+   */
+  const readDiskWithRetry = useCallback(async (signal) => {
+    let last
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await readDisk(signal)
+      } catch (error) {
+        last = error
+        if (!isMissingFileError(error) || attempt === 2) throw error
+        await wait(120 * (attempt + 1), signal)
+      }
+    }
+    throw last
+  }, [readDisk])
+
+  /**
    * Follow a document renamed outside the editor when its old path is gone.
    * Only a unique sibling with the same disk text is adopted.
    * @param {{ sessionId: string, path: string }} current - the old coordinates.
@@ -4530,6 +4653,9 @@ export function EditorBody(props) {
       errorKind: '',
       notice: t('external.renamed'),
     })
+    if (typeof stateRef.current.savedText === 'string') {
+      rememberFileIdentity(followed.target, stateRef.current.savedText, followed.bytes)
+    }
     contentRef.current.loaded(followed.version)
   }, [patch, tab.id, t])
 
@@ -4546,7 +4672,7 @@ export function EditorBody(props) {
     readAbort.current = ctrl
     patch({ phase: 'reading', message: '', notice: '', errorKind: '' })
     try {
-      const disk = await readDisk(ctrl.signal)
+      const disk = await readDiskWithRetry(ctrl.signal)
       if (ctrl.signal.aborted) return
       const key = draftKey(current)
       const draft = options?.restoreDraft === true ? readDraft(key) : undefined
@@ -4573,6 +4699,7 @@ export function EditorBody(props) {
         notice: restore ? t('draft.restored') : '',
       })
       if (!restore) clearDraft(key)
+      rememberFileIdentity(current, disk.text, disk.bytes)
       contentRef.current.loaded(disk.version)
     } catch (error) {
       if (ctrl.signal.aborted) return
@@ -4581,7 +4708,44 @@ export function EditorBody(props) {
       } else if (isMissingFileError(error)) {
         const key = draftKey(current)
         const draft = options?.restoreDraft === true ? readDraft(key) : undefined
-        if (draft !== undefined) {
+        const identity = readFileIdentity(current)
+        const followed = await findRenamedFile(
+          runtime,
+          current.sessionId,
+          current.path,
+          undefined,
+          ctrl.signal,
+          identity,
+          true,
+        )
+        if (followed !== undefined) {
+          TARGET_OVERRIDES.set(tab.id, { from: { ...current }, to: { ...followed.target } })
+          targetRef.current = followed.target
+          const restore = draft !== undefined
+            && (draft.text !== followed.text || draft.eol !== followed.eol || draft.bom !== followed.bom)
+          patch({
+            phase: 'ready',
+            targetKey: `${followed.target.sessionId}:${followed.target.path}`,
+            text: restore ? draft.text : followed.text,
+            savedText: followed.text,
+            baseVersion: followed.version,
+            eol: restore ? draft.eol : followed.eol,
+            bom: restore ? draft.bom : followed.bom,
+            bytes: followed.bytes,
+            dirty: restore,
+            conflict: restore,
+            conflictKind: restore ? 'draft' : 'external',
+            externalText: restore ? followed.text : null,
+            externalVersion: restore ? followed.version : null,
+            replaceToken: stateRef.current.replaceToken + 1,
+            message: '',
+            errorKind: '',
+            notice: restore ? t('draft.restored') : t('external.renamed'),
+          })
+          rememberFileIdentity(followed.target, followed.text, followed.bytes)
+          if (!restore) clearDraft(key)
+          contentRef.current.loaded(followed.version)
+        } else if (draft !== undefined) {
           patch({
             phase: 'ready',
             targetKey: `${current.sessionId}:${current.path}`,
@@ -4611,7 +4775,7 @@ export function EditorBody(props) {
         contentRef.current.failed()
       }
     }
-  }, [patch, readDisk, t])
+  }, [patch, readDisk, readDiskWithRetry, runtime, t, tab.id])
 
   /**
    * Reconcile one external change: a metadata touch is not a conflict, and a
@@ -4740,13 +4904,15 @@ export function EditorBody(props) {
     const force = options?.force === true
     const retries = options?.retries ?? 0
     const text = snap.text
+    const diskText = encodeForDisk(text, snap.eol, snap.bom)
+    const diskBytes = new TextEncoder().encode(diskText).byteLength
     lastAttemptAt.current = Date.now()
     patch({ saving: true, message: '' })
     try {
       const result = await runtime.saveFile({
         sessionId: current.sessionId,
         path: current.path,
-        text: encodeForDisk(text, snap.eol, snap.bom),
+        text: diskText,
         baseVersion: snap.baseVersion,
         force,
       })
@@ -4767,6 +4933,7 @@ export function EditorBody(props) {
           notice: '',
         })
         if (!stillDirty) clearDraft(draftKey(current))
+        rememberFileIdentity(current, text, diskBytes)
         contentRef.current.loaded(result.version)
         if (stillDirty) persistDraft({ text: latest.text, eol: latest.eol, bom: latest.bom, baseVersion: result.version })
         return
@@ -4929,6 +5096,7 @@ export function EditorBody(props) {
         message: '',
         notice: `${t('copy.saved')}${copyName}`,
       })
+      rememberFileIdentity(copyTarget, snap.text, new TextEncoder().encode(encodeForDisk(snap.text, snap.eol, snap.bom)).byteLength)
       contentRef.current.loaded(result.version)
       return
     }

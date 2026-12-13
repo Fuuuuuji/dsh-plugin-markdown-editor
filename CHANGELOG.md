@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.4] - 2026-12-13
+
+### Fixed
+
+- Reopened tabs now recover a renamed document from its last-known content fingerprint; a uniquely similarly named sibling is the fallback when no fingerprint is stored.
+- A transiently missing path, such as an iCloud materialization or a just-settled rename, is retried before the read-failure screen appears.
+- Added regression coverage for reopened-tab rename recovery and initial-selection state.
+
 ## [2.2.3] - 2026-12-13
 
 ### Fixed
