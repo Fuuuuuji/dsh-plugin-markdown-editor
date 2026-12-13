@@ -443,7 +443,10 @@ function insertImageMarkdown(view, at, path, alt) {
   const pos = Math.max(0, Math.min(at, doc.length))
   const line = doc.lineAt(pos)
   const prefix = pos > line.from ? '\n' : ''
-  const suffix = pos < line.to ? '\n' : ''
+  // Always put the caret on a fresh line after a block image. This keeps the
+  // image previewed immediately instead of revealing its source at the syntax
+  // boundary, and also makes a following paragraph easy to start.
+  const suffix = '\n'
   const snippet = `${prefix}![${alt}](${path})${suffix}`
   view.dispatch({ changes: { from: pos, to: pos, insert: snippet }, selection: { anchor: pos + snippet.length } })
   return pos + snippet.length

@@ -2,6 +2,12 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.5] - 2026-12-13
+
+### Fixed
+
+- Inserted images always place the caret on the next line, so the image is rendered as a preview immediately instead of revealing its Markdown source at the insertion boundary.
+
 ## [3.2.4] - 2026-12-13
 
 ### Fixed
