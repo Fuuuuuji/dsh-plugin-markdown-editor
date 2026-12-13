@@ -31,6 +31,13 @@ const MARK_LISTMARK = Decoration.mark({ class: 'mde-listmark' })
 const MARK_TABLEDELIM = Decoration.mark({ class: 'mde-tabledelim' })
 const MARK_FENCE_INFO = Decoration.mark({ class: 'mde-fenceinfo' })
 
+/** A line that contains only one image; rendered as a centered block image. */
+const IMAGE_ONLY_LINE = /^\s*!\[[^\]]*\]\((?:[^()\s]|\([^)]*\))*\)\s*$/u
+/** A line that contains only one link; file cards also arrive through this shape. */
+const FILE_ONLY_LINE = /^\s*\[[^\]]*\]\((?:[^()\s]|\([^)]*\))*\)\s*$/u
+/** A pipe-wrapped table source line. */
+const TABLE_LINE = /^\s*\|.*\|\s*$/u
+
 /**
  * One rendered inline image.
  */
@@ -1287,6 +1294,32 @@ export function scanDocument(state, focused, env) {
         inlineExtra(mathInlineDefinition, { kind: 'inline', name: 'math' }, match[2], from, to)
       }
     }
+  }
+
+
+  // Mark block media rows and the blank source lines around them. The blank
+  // lines collapse visually; the block padding reserves the rhythm instead.
+  const visualBlock = (text) => IMAGE_ONLY_LINE.test(text) || FILE_ONLY_LINE.test(text) || TABLE_LINE.test(text)
+  for (let number = 1; number <= doc.lines; number += 1) {
+    const line = doc.line(number)
+    if (overlapsOpaque(line.from, line.to)) continue
+    const text = line.text
+    if (IMAGE_ONLY_LINE.test(text)) {
+      ranges.push(Decoration.line({ class: 'mde-image-line' }).range(line.from))
+      continue
+    }
+    if (FILE_ONLY_LINE.test(text)) {
+      ranges.push(Decoration.line({ class: 'mde-file-line' }).range(line.from))
+      continue
+    }
+    if (text.trim().length !== 0) continue
+    let previous = number - 1
+    while (previous >= 1 && doc.line(previous).text.trim().length === 0) previous -= 1
+    let next = number + 1
+    while (next <= doc.lines && doc.line(next).text.trim().length === 0) next += 1
+    const around = (previous >= 1 && visualBlock(doc.line(previous).text))
+      || (next <= doc.lines && visualBlock(doc.line(next).text))
+    if (around) ranges.push(Decoration.line({ class: 'mde-flow-gap' }).range(line.from))
   }
 
   return { inline: ranges, block: blockRanges }

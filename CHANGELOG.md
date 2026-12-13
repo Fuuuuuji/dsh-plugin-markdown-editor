@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] - 2026-12-13
+
+### Changed
+
+- Expanded the reading rhythm: body text uses a 1.92 line height, while headings use tighter line boxes with vertical padding for a clearer hierarchy.
+- Collapsed blank source lines before and after tables, standalone images and file cards; their block padding now reserves the spacing.
+- Standalone images are centered with vertical breathing room; table cells get roomier padding and line height.
+
 ## [3.0.1] - 2026-12-13
 
 ### Changed

@@ -274,6 +274,26 @@ const chunkExports = await mainExports.__internals.loadEditorChunk()
 assert.equal(typeof chunkExports.EditorBody, 'function')
 const internals = chunkExports.__internals
 assert.equal(typeof internals.buildDecorations, 'function')
+/* ---------------- block media rhythm decorations ---------------- */
+const rhythmDoc = '正文\n\n![图](assets/x.png)\n\n后文\n\n| 列 | 值 |\n| --- | --- |\n| a | b |\n\n结尾\n'
+const rhythmState = internals.EditorState.create({
+  doc: rhythmDoc,
+  extensions: [internals.markdown({ base: internals.markdownLanguage, extensions: [internals.GFM] })],
+})
+const rhythmScan = internals.scanDocument(rhythmState, false, { resolveImage: () => undefined })
+const lineClasses = new Map()
+for (const range of [...rhythmScan.inline, ...rhythmScan.block]) {
+  const value = range?.value ?? range
+  if (typeof value?.spec?.class !== 'string') continue
+  const line = rhythmState.doc.lineAt(range.from)
+  lineClasses.set(line.number, `${lineClasses.get(line.number) ?? ''} ${value.spec.class}`.trim())
+}
+assert.match(lineClasses.get(3) ?? '', /mde-image-line/u, 'standalone image rows get their own line spacing')
+assert.match(lineClasses.get(2) ?? '', /mde-flow-gap/u, 'blank lines before images collapse')
+assert.match(lineClasses.get(4) ?? '', /mde-flow-gap/u, 'blank lines after images collapse')
+assert.match(lineClasses.get(10) ?? '', /mde-flow-gap/u, 'blank lines after tables collapse')
+assert.match(lineClasses.get(7) ?? '', /mde-tableline/u, 'table source rows keep their own decoration')
+
 
 /* ---------------- external rename recovery helpers ---------------- */
 assert.equal(internals.isMissingFileError({ remoteFailure: { code: 'workspace-file/not-found' } }), true, 'missing remote code is recognized')
@@ -2694,7 +2714,9 @@ assert.equal(svgUpload.body.image, true)
 
 /* ---------------- block-widget measurement CSS invariant ---------------- */
 const editorBundle = await readFile(join(root, 'client.editor.js'), 'utf8')
-assert.match(editorBundle, /\.mde-table-block\s*\{[^}]*padding:\s*22px 0/, 'table block spaces itself with padding')
+assert.match(editorBundle, /\.mde-table-block\s*\{[^}]*padding:\s*18px 0/, 'table block spaces itself with padding')
+assert.match(editorBundle, /\.mde-image-line\s*\{[^}]*padding:\s*12px 0 14px/, 'image lines reserve vertical rendering space')
+assert.match(editorBundle, /\.mde-flow-gap\s*\{[^}]*line-height:\s*0\.42/, 'blank lines around block media collapse to a small gap')
 assert.doesNotMatch(editorBundle, /\.mde-table-block\s*\{[^}]*margin:\s*(?:-?\d*[1-9]|0?\.\d)/, 'table block must not use vertical margins')
 assert.match(editorBundle, /\.mde-cm \.mde-extra-block\s*\{[^}]*padding:\s*4px 0/, 'extra blocks space themselves with padding')
 assert.doesNotMatch(editorBundle, /\.mde-cm \.mde-extra-block\s*\{[^}]*margin:\s*(?:-?\d*[1-9]|0?\.\d)/, 'extra blocks must not use vertical margins')

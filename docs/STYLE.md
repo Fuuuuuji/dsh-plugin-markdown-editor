@@ -20,9 +20,10 @@
 
 - UI 字体：系统无衬线（SF Pro / PingFang SC）。
 - 等宽：`ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`，用于源码标记、代码、单元格源码。
-- 正文：15px / 1.75。
-- 标题字号：H1 1.8em、H2 1.5em、H3 1.28em、H4 1.14em、H5 1.04em、H6 0.96em。
-- 标题行框：H1–H6 约 44 / 36 / 31 / 28 / 27 / 26.25px，使用 `line-height` 表达前后留白，**不使用垂直 margin**，保证 CodeMirror 高度图与光标落点稳定。
+- 正文：15px / 1.92，阅读列 960px。
+- 标题字号：H1 1.88em、H2 1.56em、H3 1.3em、H4 1.15em、H5 1.05em、H6 0.96em。
+- 标题节奏：标题使用更紧的 `line-height`（1.34–1.62）与 `padding-top/bottom` 形成层级留白，**不使用垂直 margin**，保证 CodeMirror 高度图与光标落点稳定。
+- 表格/图片/文件卡：去掉源码中的空行视觉高度，用块级 `padding` 预留渲染间距；单元格 8px 内边距、1.62 行高。
 - 源码标记 `.mde-source`：等宽、次要色、0.9em。
 
 ## 表面与控件

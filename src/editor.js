@@ -855,7 +855,7 @@ const CSS_TEXT = `
 /* CodeMirror's base theme makes .cm-content a flex child with flex-grow: 2,
    so a plain width/margin cannot cap and center the reading column. Zero the
    grow and center with auto margins; the editor still measures the same DOM. */
-.mde-cm .cm-content { box-sizing: border-box; flex-grow: 0 !important; flex-shrink: 0 !important; width: min(100%, 960px) !important; margin-left: auto !important; margin-right: auto !important; padding: 24px 44px 30vh; font-size: 15px; line-height: 1.75; caret-color: var(--dsw-alias-brand-primary); }
+.mde-cm .cm-content { box-sizing: border-box; flex-grow: 0 !important; flex-shrink: 0 !important; width: min(100%, 960px) !important; margin-left: auto !important; margin-right: auto !important; padding: 30px 44px 30vh; font-size: 15px; line-height: 1.92; letter-spacing: 0.004em; caret-color: var(--dsw-alias-brand-primary); }
 @media (max-width: 820px) { .mde-cm .cm-content { padding-left: 22px; padding-right: 22px; } }
 .mde-cm .cm-line { margin: 0; padding: 0; }
 /* Line spacing must never use vertical margins: CodeMirror measures line boxes
@@ -864,15 +864,14 @@ const CSS_TEXT = `
 .mde-cm .cm-cursor { border-left-color: var(--dsw-alias-brand-primary); }
 .mde-cm .cm-selectionBackground, .mde-cm .cm-editor ::selection { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 22%, transparent) !important; }
 .mde-cm .cm-activeLine { background: transparent; }
-/* Every line box keeps the same 1.75em height: the font-size is scaled and the
-   unitless line-height divided by it, so CodeMirror's height map stays exact and
-   clicks/scroll positions never drift. */
-.mde-cm .mde-h1 { font-size: 1.8em; line-height: 1.63; font-weight: 700; }
-.mde-cm .mde-h2 { font-size: 1.5em; line-height: 1.6; font-weight: 700; }
-.mde-cm .mde-h3 { font-size: 1.28em; line-height: 1.615; font-weight: 650; }
-.mde-cm .mde-h4 { font-size: 1.14em; line-height: 1.637; font-weight: 650; }
-.mde-cm .mde-h5 { font-size: 1.04em; line-height: 1.731; font-weight: 650; }
-.mde-cm .mde-h6 { font-size: 0.96em; line-height: 1.822; font-weight: 650; color: var(--dsw-alias-label-secondary); }
+/* Headings get tighter line boxes and vertical padding for hierarchy. Padding
+   is measured by CodeMirror; vertical margins would be excluded. */
+.mde-cm .mde-h1 { font-size: 1.88em; line-height: 1.34; font-weight: 700; padding: 0.52em 0 0.2em; }
+.mde-cm .mde-h2 { font-size: 1.56em; line-height: 1.38; font-weight: 700; padding: 0.55em 0 0.16em; }
+.mde-cm .mde-h3 { font-size: 1.3em; line-height: 1.43; font-weight: 650; padding: 0.45em 0 0.12em; }
+.mde-cm .mde-h4 { font-size: 1.15em; line-height: 1.5; font-weight: 650; padding: 0.36em 0 0.08em; }
+.mde-cm .mde-h5 { font-size: 1.05em; line-height: 1.56; font-weight: 650; padding: 0.28em 0 0.05em; }
+.mde-cm .mde-h6 { font-size: 0.96em; line-height: 1.62; font-weight: 650; padding: 0.22em 0 0.04em; color: var(--dsw-alias-label-secondary); }
 .mde-cm .mde-strong { font-weight: 700; }
 .mde-cm .mde-em { font-style: italic; }
 .mde-cm .mde-strike { text-decoration: line-through; color: var(--dsw-alias-label-secondary); }
@@ -882,20 +881,24 @@ const CSS_TEXT = `
 .mde-cm .mde-link { color: var(--dsw-alias-brand-primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
 .mde-cm .mde-link:hover { text-decoration-color: currentColor; }
 .mde-cm .mde-source { color: var(--dsw-alias-label-secondary); font-family: var(--mde-font-mono); font-size: 0.9em; font-weight: 500; letter-spacing: 0; }
-.mde-cm .mde-quote { border-left: 3px solid var(--dsw-alias-border-l2); padding-left: 12px; color: var(--dsw-alias-label-secondary); font-style: italic; }
+.mde-cm .mde-quote { border-left: 3px solid var(--dsw-alias-border-l2); padding-left: 14px; color: var(--dsw-alias-label-secondary); font-style: italic; line-height: 1.92; }
 /* The code block tint is derived from the label colour so it stays visible in
    both the light (white surfaces) and dark themes. */
-.mde-cm .mde-codeblock { background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-base)); border-left: 3px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent); padding-left: 12px; font-family: var(--mde-font-mono); font-size: 0.9em; line-height: 1.94; }
+.mde-cm .mde-codeblock { background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-base)); border-left: 3px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent); padding-left: 12px; font-family: var(--mde-font-mono); font-size: 0.9em; line-height: 1.8; }
 .mde-cm .mde-codeblock-first { border-top-left-radius: 6px; border-top-right-radius: 6px; }
 .mde-cm .mde-codeblock-last { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
 .mde-cm .mde-fence { color: var(--dsw-alias-label-secondary); font-size: 0.82em; line-height: 2.13; }
 .mde-cm .mde-fenceinfo { color: var(--dsw-alias-brand-primary); font-size: 0.78em; line-height: 2.24; background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-base)); border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 22%, transparent); border-radius: 4px; padding: 0 5px; }
 .mde-cm .mde-listmark { color: var(--dsw-alias-label-secondary); font-family: var(--mde-font-mono); }
-.mde-cm .mde-tableline { background: var(--dsw-alias-bg-layer-1); font-family: var(--mde-font-mono); font-size: 0.9em; line-height: 1.94; }
+.mde-cm .mde-tableline { background: var(--dsw-alias-bg-layer-1); font-family: var(--mde-font-mono); font-size: 0.9em; line-height: 1.8; }
 .mde-cm .mde-tabledelim { color: var(--dsw-alias-label-secondary); }
 .mde-cm .mde-rule { color: var(--dsw-alias-border-l2); letter-spacing: 0.15em; }
 .mde-cm .mde-frontmatter { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-family: var(--mde-font-mono); font-size: 0.82em; line-height: 2.13; border-left: 3px solid var(--dsw-alias-border-l1); padding-left: 10px; }
+.mde-cm .mde-image-line { padding: 12px 0 14px; text-align: center; }
 .mde-cm .mde-image img { max-width: 100%; border-radius: 6px; vertical-align: bottom; cursor: zoom-in; }
+.mde-cm .mde-file-line { padding: 4px 0; }
+.mde-cm .mde-flow-gap { line-height: 0.42; }
+.mde-cm .mde-flow-gap::before { content: none; }
 .mde-file { display: flex; align-items: center; gap: 10px; width: 100%; max-width: none; box-sizing: border-box; margin: 4px 0; padding: 8px 12px 8px 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); cursor: pointer; }
 .mde-file:hover { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); }
 .mde-file:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 2px; }
@@ -919,7 +922,7 @@ const CSS_TEXT = `
 .mde-cm .mde-extra-source { font-family: var(--mde-font-mono); font-size: 12px; white-space: pre-wrap; margin: 4px 0 0; }
 .mde-cm .mde-mermaid svg { max-width: 100%; height: auto; }
 /* Same invariant as .mde-extra-block: padding, never vertical margin. */
-.mde-table-block { position: relative; padding: 22px 0; }
+.mde-table-block { position: relative; padding: 18px 0; }
 .mde-table-handle { width: 24px; height: 24px; cursor: grab; }
 .mde-table-handle, .mde-table-append { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 0.12s ease, color 0.12s ease, border-color 0.12s ease, background 0.12s ease; }
 .mde-table-block:hover .mde-table-handle, .mde-table-block:hover .mde-table-append { opacity: 0.95; }
@@ -947,7 +950,7 @@ const CSS_TEXT = `
 .mde-table-hover-col { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 9%, var(--dsw-alias-bg-base)); }
 .mde-table-source-toggle { margin: 0 6px 0 0; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-secondary); border-radius: 4px; padding: 0 6px; font-size: 11px; line-height: 1.7; cursor: pointer; vertical-align: middle; }
 .mde-cm .mde-table { border-collapse: collapse; font-size: 13px; width: 100%; table-layout: auto; }
-.mde-cm .mde-table th, .mde-cm .mde-table td { border: 1px solid var(--dsw-alias-border-l1); padding: 6px 12px; min-width: 88px; height: 34px; box-sizing: border-box; vertical-align: top; text-align: left; white-space: normal; }
+.mde-cm .mde-table th, .mde-cm .mde-table td { border: 1px solid var(--dsw-alias-border-l1); padding: 8px 12px; min-width: 88px; height: auto; box-sizing: border-box; vertical-align: top; text-align: left; white-space: normal; line-height: 1.62; }
 .mde-cm .mde-table th { background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--dsw-alias-bg-base)); font-weight: 650; }
 .mde-cm .mde-table tbody tr:hover td { background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, var(--dsw-alias-bg-base)); }
 .mde-cm .mde-table th:hover, .mde-cm .mde-table td:hover { outline: 2px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 38%, transparent); outline-offset: -2px; cursor: text; }
