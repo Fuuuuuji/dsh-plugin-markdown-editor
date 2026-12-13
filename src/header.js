@@ -4,8 +4,10 @@
  * actions; the native header subscribes.
  */
 
+/** Shared across the main bundle and the lazy editor chunk. */
+const HEADER_BRIDGES_KEY = '__dsh_markdown_editor_header_bridges__'
 /** @type {Map<string, object>} */
-const bridges = new Map()
+const bridges = globalThis[HEADER_BRIDGES_KEY] ?? (globalThis[HEADER_BRIDGES_KEY] = new Map())
 
 /**
  * Get or create the header bridge for one tab.

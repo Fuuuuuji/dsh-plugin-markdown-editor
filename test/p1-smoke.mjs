@@ -275,6 +275,34 @@ const chunkExports = await mainExports.__internals.loadEditorChunk()
 assert.equal(typeof chunkExports.EditorBody, 'function')
 const internals = chunkExports.__internals
 assert.equal(typeof internals.buildDecorations, 'function')
+
+const headerRegistration = slotRegistrations.find((entry) => entry.definition.name === 'sidebar.right.tab.document.action')
+assert.ok(headerRegistration !== undefined, 'native header action component is registered')
+const headerBridge = internals.ensureHeaderBridge('header-test')
+let headerOrganizeCalls = 0
+headerBridge.setSnapshot({
+  countText: '12 conflict.chars', organizeText: 'image.organize', statusText: 'status.saved',
+  statusTone: 'idle', dirty: false, saving: false, conflict: false, organizing: false,
+  onOrganize: () => { headerOrganizeCalls += 1 }, onSave: () => {},
+})
+const headerHost = document.createElement('div')
+document.body.appendChild(headerHost)
+const { createRoot: createHeaderRoot } = await import('react-dom/client')
+const { act: actHeader } = await import('react-dom/test-utils')
+const headerRoot = createHeaderRoot(headerHost)
+await actHeader(async () => {
+  headerRoot.render(React.createElement(headerRegistration.component, {
+    useTabInfo: () => ({ tab: { id: 'header-test' } }),
+  }))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+})
+assert.ok(headerHost.querySelector('.mde-native-actions') !== null, 'native header actions render in the document header slot')
+assert.ok(headerHost.textContent.includes('12 conflict.chars'), 'native header shows the word count')
+headerHost.querySelectorAll('.mde-native-action')[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }))
+await new Promise((resolve) => setTimeout(resolve, 20))
+assert.equal(headerOrganizeCalls, 1, 'native header path-organize action is wired to the editor')
+await actHeader(async () => { headerRoot.unmount() })
+headerHost.remove()
 /* ---------------- block media rhythm decorations ---------------- */
 const rhythmDoc = '正文\n\n![图](assets/x.png)\n\n后文\n\n| 列 | 值 |\n| --- | --- |\n| a | b |\n\n结尾\n'
 const rhythmState = internals.EditorState.create({
