@@ -1,6 +1,6 @@
 /** Editor copy shared by the toolbar, status line, and conflict flow. */
 export const ZH = {
-  'viewer.label': 'Markdown 编辑器',
+  'viewer.label': 'Markdown',
   'status.reading': '读取中…',
   'status.ready': '就绪',
   'status.saving': '保存中…',
@@ -67,7 +67,7 @@ export const ZH = {
 }
 
 export const EN = {
-  'viewer.label': 'Markdown editor',
+  'viewer.label': 'Markdown',
   'status.reading': 'Reading…',
   'status.ready': 'Ready',
   'status.saving': 'Saving…',

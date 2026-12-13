@@ -2,6 +2,14 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.1] - 2026-12-13
+
+### Changed
+
+- Native-header order is now 路径整理, word count, save status, then the viewer switch and refresh controls.
+- The viewer switch label is shortened to **Markdown**.
+- The header bridge is shared across the main bundle and the lazy editor chunk, so header controls stay live after tab remounts.
+
 ## [3.3.0] - 2026-12-13
 
 ### Changed

@@ -442,7 +442,7 @@ function MarkdownHeaderActions({ useTabInfo }) {
   if (snapshot === null) return null
   return h('div', { className: 'mde-native-actions', 'data-markdown-editor-actions': '' },
     h('style', null, `
-      .mde-native-actions { display: inline-flex; align-items: center; gap: 2px; min-width: 0; color: var(--dsw-alias-label-secondary); font: 12px/1.4 var(--mde-native-font, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif); white-space: nowrap; }
+      .mde-native-actions { display: inline-flex; order: -1; align-items: center; gap: 2px; min-width: 0; color: var(--dsw-alias-label-secondary); font: 12px/1.4 var(--mde-native-font, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif); white-space: nowrap; }
       .mde-native-count { padding: 0 4px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
       .mde-native-action { border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; padding: 2px 6px; cursor: pointer; }
       .mde-native-action:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
@@ -451,13 +451,13 @@ function MarkdownHeaderActions({ useTabInfo }) {
       .mde-native-save[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
       @media (max-width: 900px) { .mde-native-count { display: none; } }
     `),
-    h('span', { className: 'mde-native-count' }, snapshot.countText),
     h('button', {
       className: 'mde-native-action',
       type: 'button',
       disabled: snapshot.saving || snapshot.organizing || snapshot.conflict,
       onClick: snapshot.onOrganize,
     }, snapshot.organizeText),
+    h('span', { className: 'mde-native-count' }, snapshot.countText),
     h('button', {
       className: 'mde-native-action mde-native-save',
       type: 'button',

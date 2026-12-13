@@ -118,15 +118,15 @@ headerStyle.textContent = `
 document.head.append(headerStyle)
 const headerHost = document.createElement('div')
 headerHost.id = 'mock-native-header'
-headerHost.innerHTML = '<span class="mock-native-path">Markdown 编辑器示例</span><span class="mock-native-spacer"></span><span id="mock-native-actions"></span>'
+headerHost.innerHTML = '<span class="mock-native-path">Markdown 编辑器示例</span><span class="mock-native-spacer"></span><span id="mock-native-actions"></span><button class="mock-native-action">Markdown</button><button class="mock-native-action" title="刷新">↻</button>'
 document.body.append(headerHost)
 const headerBridge = exports.__internals.ensureHeaderBridge('visual-tab')
 function MockHeaderActions() {
   const snapshot = React.useSyncExternalStore(headerBridge.subscribe, headerBridge.getSnapshot, headerBridge.getSnapshot)
   if (snapshot === null) return null
   return React.createElement(React.Fragment, null,
-    React.createElement('span', { className: 'mock-native-count' }, snapshot.countText),
     React.createElement('button', { className: 'mock-native-action', type: 'button', onClick: snapshot.onOrganize }, snapshot.organizeText),
+    React.createElement('span', { className: 'mock-native-count' }, snapshot.countText),
     React.createElement('span', { className: 'mock-native-count' }, snapshot.statusText))
 }
 createRoot(document.getElementById('mock-native-actions')).render(React.createElement(MockHeaderActions))
