@@ -3726,7 +3726,7 @@ function ImageLightbox(props) {
  * @returns {import('react').ReactNode} the floating editor.
  */
 function ImageLinkEditor(props) {
-  const { editor, onFinish, onCancel } = props
+  const { editor, onFinish, onCancel, onDelete } = props
   const [alt, setAlt] = useState(editor.alt ?? editor.label ?? '')
   const [url, setUrl] = useState(editor.destination ?? editor.src ?? '')
   const urlRef = useRef(null)
@@ -3768,6 +3768,16 @@ function ImageLinkEditor(props) {
     h('span', { className: 'mde-field-label' }, 'Markdown 链接'),
     h('input', { ref: urlRef, className: 'mde-field mde-image-editor-input', value: url, onChange: (event) => { setUrl(event.target.value) }, onKeyDown, spellCheck: false })),
   h(PopoverActions, null,
+    onDelete === undefined
+      ? null
+      : h('button', {
+        className: 'mde-btn mde-btn-danger',
+        type: 'button',
+        title: '从文档中删除这个链接',
+        onMouseDown: (event) => { event.preventDefault() },
+        onClick: onDelete,
+      }, isFile ? '删除文件链接' : '删除图片'),
+    h('span', { className: 'mde-spacer' }),
     h('button', { className: 'mde-btn', type: 'button', onClick: onCancel }, '取消'),
     h('button', { className: 'mde-btn', type: 'button', onClick: finish }, '保存')))
 }
@@ -3817,6 +3827,32 @@ function commitFileLink(view, from, to, label, url) {
   const safeLabel = String(label ?? '').replace(/[\r\n]+/gu, ' ').trim()
   const safeUrl = String(url ?? '').trim() || 'file'
   view.dispatch({ changes: { from: range.from, to: range.to, insert: `[${safeLabel}](${safeUrl})` } })
+  return true
+}
+
+/**
+ * Remove one image or file link from the document without touching the asset
+ * file itself.
+ * @param {EditorView} view - editor view.
+ * @param {number} from - link start.
+ * @param {number} to - link end.
+ * @param {'image' | 'file'} kind - expected syntax kind.
+ * @returns {boolean} whether the removal was dispatched.
+ */
+function removeMarkdownLink(view, from, to, kind) {
+  const state = view.state
+  let range = { from, to }
+  const source = state.sliceDoc(from, to)
+  const expected = kind === 'image' ? '![' : '['
+  if (!source.startsWith(expected)) {
+    let node = syntaxTree(state).resolveInner(Math.min(Math.max(from, 0), state.doc.length), 1)
+    const target = kind === 'image' ? 'Image' : 'Link'
+    while (node !== null && node.name !== target) node = node.parent
+    if (node === null) return false
+    range = { from: node.from, to: node.to }
+  }
+  view.dispatch({ changes: { from: range.from, to: range.to, insert: '' } })
+  view.focus()
   return true
 }
 
@@ -4476,6 +4512,16 @@ function EditorSurface(props) {
     setImageEditor(null)
   }, [])
 
+  /** Remove the current image/file link from the document. */
+  const removeImageEditor = useCallback(() => {
+    const editor = imageEditorRef.current
+    const view = viewRef.current
+    if (editor !== null && view !== null) {
+      removeMarkdownLink(view, editor.from, editor.to, editor.kind === 'file' ? 'file' : 'image')
+    }
+    setImageEditor(null)
+  }, [])
+
   /** Open the native context menu for one table cell. */
   const openTableMenu = useCallback((payload) => {
     const bridge = latest.current.menuBridge
@@ -4816,6 +4862,7 @@ function EditorSurface(props) {
         editor: imageEditor,
         onFinish: finishImageEditor,
         onCancel: () => { setImageEditor(null) },
+        onDelete: removeImageEditor,
       })
       : null,
     imagePreview !== null
@@ -5751,6 +5798,7 @@ export const __internals = {
   decodeCellValue,
   commitImageLink,
   commitFileLink,
+  removeMarkdownLink,
   SelectionToolbar,
   OutlineRail,
   collectHeadings,

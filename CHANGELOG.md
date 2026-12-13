@@ -2,6 +2,12 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.8.2] - 2026-12-13
+
+### Added
+
+- The shared image/file link editor has a **删除** button. It removes the Markdown image or file link from the document and leaves the asset file on disk.
+
 ## [2.8.1] - 2026-12-13
 
 ### Fixed

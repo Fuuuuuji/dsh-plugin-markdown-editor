@@ -42,7 +42,7 @@ English | [简体中文](README.zh-CN.md)
 - **Heading outline.** A compact rail on the right shows the heading hierarchy and the current section; hover reveals a preview and clicking jumps to the heading.
 - **Autosave with conflict protection.** Changes save automatically through an authenticated Host route with version tokens. External edits produce a conflict prompt; BOM and CRLF are preserved.
 - **Rename-safe saves.** If a note is renamed outside DSH, the editor follows a unique renamed sibling; otherwise it preserves the buffer and lets you save it as a copy.
-- **Unified link editing.** Images and file cards share one editor that shows the current file name, label and Markdown destination, whether the file was just pasted, already in the note or produced by path organization.
+- **Unified link editing.** Images and file cards share one editor that shows the current file name, label and Markdown destination, whether the file was just pasted, already in the note or produced by path organization. The same panel can remove the link without deleting the asset file.
 - **Native DSH visuals.** The editor uses DSH theme tokens for surfaces, borders, color and elevation, in light and dark themes.
 
 ## Screenshots

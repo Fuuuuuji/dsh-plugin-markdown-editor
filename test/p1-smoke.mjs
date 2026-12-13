@@ -1062,6 +1062,22 @@ const fileEditView = new internals.EditorView({
 })
 assert.ok(internals.commitFileLink(fileEditView, 2, 20, '附件', 'assets/风险与收益_2.zip'))
 assert.ok(fileEditView.state.doc.toString().includes('[附件](assets/风险与收益_2.zip)'), 'file link editing rewrites label and destination')
+
+const removeView = new internals.EditorView({
+  parent: document.createElement('div'),
+  state: internals.EditorState.create({
+    doc: '前 ![图](assets/图.png) 后 [文件](assets/包.zip)\n',
+    extensions: [internals.markdown({ base: internals.markdownLanguage, extensions: [internals.GFM] })],
+  }),
+})
+const removeDoc = removeView.state.doc.toString()
+const imageFrom = removeDoc.indexOf('![')
+assert.ok(internals.removeMarkdownLink(removeView, imageFrom, imageFrom + '![图](assets/图.png)'.length, 'image'))
+assert.ok(!removeView.state.doc.toString().includes('![图]'), 'image deletion removes the image syntax')
+const fileFrom = removeView.state.doc.toString().indexOf('[文件]')
+assert.ok(internals.removeMarkdownLink(removeView, fileFrom, fileFrom + '[文件](assets/包.zip)'.length, 'file'))
+assert.ok(!removeView.state.doc.toString().includes('[文件]'), 'file deletion removes the file link')
+removeView.destroy()
 fileEditView.destroy()
 fileView.destroy()
 
@@ -1100,6 +1116,23 @@ overlayHost.querySelectorAll('.mde-popover-actions button')[1].click()
 await new Promise((resolve) => setTimeout(resolve, 20))
 assert.equal(imageEditCalls.length, 1, 'image editor saves through onFinish')
 assert.equal(imageEditCalls[0].url, 'old.png')
+const deleteHost = document.createElement('div')
+document.body.appendChild(deleteHost)
+const deleteOverlayRoot = createOverlayRoot(deleteHost)
+const deleteCalls = []
+deleteOverlayRoot.render(React.createElement(internals.ImageLinkEditor, {
+  editor: { from: 2, to: 17, kind: 'file', destination: 'assets/包.zip', label: '包', key: 'file-1' },
+  onFinish: () => {},
+  onCancel: () => {},
+  onDelete: () => deleteCalls.push(true),
+}))
+await new Promise((resolve) => setTimeout(resolve, 20))
+const deleteButton = [...deleteHost.querySelectorAll('.mde-popover-actions button')].find((button) => button.textContent.includes('删除'))
+assert.ok(deleteButton !== undefined, 'the link editor exposes a delete button')
+deleteButton.click()
+assert.equal(deleteCalls.length, 1, 'the delete button invokes the delete handler')
+deleteOverlayRoot.unmount()
+deleteHost.remove()
 overlayRoot.unmount()
 overlayHost.remove()
 
