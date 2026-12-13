@@ -7,10 +7,11 @@
  * package-local chunk `client.editor.js` and is loaded with
  * `require.async('./client.editor.js')` the first time a Markdown tab opens.
  */
-import { Component, createElement as h, useEffect, useState } from 'react'
+import { Component, createElement as h, useEffect, useState, useSyncExternalStore } from 'react'
 import { EN, ZH } from './copy.js'
 import { createExtraRegistry } from './extras.js'
 import { createRuntime } from './runtime.js'
+import { ensureHeaderBridge } from './header.js'
 
 /** Document renderer identity, also the keyed document slot key. */
 export const DOC_ID = '@local/dsh-plugin-markdown-editor/live'
@@ -427,6 +428,47 @@ export function installViewerMenuFallback() {
  * @param {import('@deepseek-ai/cordis').Context} ctx - client plugin context.
  * @returns {void}
  */
+/**
+ * Native document-header contribution for one Markdown tab: word count,
+ * path-organization action and save status. The editor publishes this through
+ * the header bridge, so the custom in-body title bar is gone.
+ * @param {object} props - injected slot props carrying the tab hook.
+ * @returns {import('react').ReactNode} compact header controls.
+ */
+function MarkdownHeaderActions({ useTabInfo }) {
+  const { tab } = useTabInfo()
+  const bridge = ensureHeaderBridge(tab.id)
+  const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot)
+  if (snapshot === null) return null
+  return h('div', { className: 'mde-native-actions', 'data-markdown-editor-actions': '' },
+    h('style', null, `
+      .mde-native-actions { display: inline-flex; align-items: center; gap: 2px; min-width: 0; color: var(--dsw-alias-label-secondary); font: 12px/1.4 var(--mde-native-font, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif); white-space: nowrap; }
+      .mde-native-count { padding: 0 4px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+      .mde-native-action { border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; padding: 2px 6px; cursor: pointer; }
+      .mde-native-action:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+      .mde-native-action:disabled { opacity: .5; cursor: default; }
+      .mde-native-save[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary); }
+      .mde-native-save[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
+      @media (max-width: 900px) { .mde-native-count { display: none; } }
+    `),
+    h('span', { className: 'mde-native-count' }, snapshot.countText),
+    h('button', {
+      className: 'mde-native-action',
+      type: 'button',
+      disabled: snapshot.saving || snapshot.organizing || snapshot.conflict,
+      onClick: snapshot.onOrganize,
+    }, snapshot.organizeText),
+    h('button', {
+      className: 'mde-native-action mde-native-save',
+      type: 'button',
+      'data-tone': snapshot.statusTone,
+      disabled: snapshot.saving || snapshot.conflict || !snapshot.dirty,
+      title: snapshot.dirty ? '保存' : snapshot.statusText,
+      onClick: snapshot.onSave,
+    }, snapshot.statusText),
+  )
+}
+
 export function apply(ctx) {
   ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'markdown-editor: dictionaries')
   const t = ctx.locale.bind(NS)
@@ -443,6 +485,10 @@ export function apply(ctx) {
       id: 'markdown-editor.quote-bridge',
       order: 1000,
     }, (props) => h(QuoteActionsBridge, props))), 'markdown-editor: quote action bridge')
+    scope.effect(() => scope.slots.inject('sidebar.right.tab.document.action', () => scope.slots.register({
+      name: 'sidebar.right.tab.document.action',
+      key: DOC_ID,
+    }, (props) => h(MarkdownHeaderActions, props))), 'markdown-editor: native document header actions')
   })
   void ensureShortcutTakeover(ctx)
 

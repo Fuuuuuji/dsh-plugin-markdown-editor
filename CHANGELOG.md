@@ -2,6 +2,15 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.0] - 2026-12-13
+
+### Changed
+
+- Removed the in-body custom title bar to avoid duplicating DSH's native document header.
+- Word count, 路径整理 and save status now render in the native document-header action slot for this renderer.
+- The save-status control is clickable to save when the buffer is dirty.
+- The visual harness and screenshots use a matching native-header mock.
+
 ## [3.2.7] - 2026-12-13
 
 ### Changed

@@ -38,6 +38,7 @@ import { ruby } from '@codemirror/legacy-modes/mode/ruby'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { buildDecorations, createLivePreview, frontmatterRange, scanDocument, toggleBlockSource } from './decorations.js'
+import { ensureHeaderBridge } from './header.js'
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                          */
@@ -851,15 +852,10 @@ const CSS_TEXT = `
 .mde-field { box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 1.55; padding: 5px 7px; outline: none; }
 .mde-field:focus { border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, transparent); }
 .mde-btn-danger { color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent); }
-.mde-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 6px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); font-size: 12px; color: var(--dsw-alias-label-secondary); }
-.mde-badge { padding: 0 6px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 4px; color: var(--dsw-alias-label-secondary); }
-.mde-meta { font-variant-numeric: tabular-nums; }
 .mde-spacer { flex: 1 1 auto; }
 .mde-fmt { padding: 1px 6px; line-height: 1.4; }
 .mde-btn { border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 .mde-btn:disabled { opacity: 0.45; cursor: default; }
-.mde-status[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
-.mde-status[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary); }
 .mde-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); font-size: 12px; color: var(--dsw-alias-state-warn-primary); }
 .mde-notice { padding: 4px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .mde-center { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; font-size: 13px; color: var(--dsw-alias-label-secondary); }
@@ -5046,6 +5042,8 @@ export function EditorBody(props) {
   const absolutePathRef = useRef(absolutePath)
   absolutePathRef.current = absolutePath
 
+  const headerBridge = useMemo(() => ensureHeaderBridge(tab.id), [tab.id])
+
   const patch = useCallback((next) => {
     const merged = { ...stateRef.current, ...next }
     stateRef.current = merged
@@ -5920,6 +5918,27 @@ export function EditorBody(props) {
     return { text: t('status.ready'), tone: 'idle' }
   }, [state, t])
 
+  // Publish the native-header controls for this tab. The header lives in a
+  // different React root and subscribes through this bridge.
+  useEffect(() => {
+    if (state.phase !== 'ready') return undefined
+    headerBridge.setSnapshot({
+      countText: `${state.text.length} ${t('conflict.chars')}`,
+      organizeText: organizing ? t('image.organizing') : t('image.organize'),
+      statusText: status.text,
+      statusTone: status.tone,
+      dirty: state.dirty,
+      saving: state.saving,
+      conflict: state.conflict,
+      organizing,
+      onOrganize: () => { void organizeImages() },
+      onSave: () => { void saveNow() },
+    })
+    return undefined
+  }, [headerBridge, organizing, organizeImages, saveNow, state.conflict, state.dirty, state.phase, state.saving, state.text, status, t])
+
+  useEffect(() => () => { headerBridge.setSnapshot(null) }, [headerBridge])
+
   externalTextRef.current = typeof state.externalText === 'string' ? state.externalText : ''
 
   if (state.phase === 'unsupported' || state.phase === 'error') {
@@ -5934,23 +5953,6 @@ export function EditorBody(props) {
 
   return h('div', { className: 'mde-root', 'data-markdown-editor': 'p1' },
     h('style', null, CSS_TEXT),
-    h('div', { className: 'mde-bar' },
-      h('span', { className: 'mde-badge' }, t('viewer.label')),
-      h('span', { className: 'mde-meta' }, `${state.text.length} ${t('conflict.chars')}`),
-      h('span', { className: 'mde-spacer' }),
-      h('button', {
-        className: 'mde-btn',
-        type: 'button',
-        disabled: organizing || state.saving,
-        onClick: () => { void organizeImages() },
-      }, organizing ? t('image.organizing') : t('image.organize')),
-      h('button', {
-        className: 'mde-btn',
-        type: 'button',
-        disabled: state.saving || !state.dirty || state.conflict,
-        onClick: () => { void saveNow() },
-      }, t('save.manual')),
-      h('span', { className: 'mde-status', 'data-tone': status.tone, role: 'status' }, status.text)),
     state.conflict
       ? h('div', { className: 'mde-conflict', role: 'alert' },
         h('span', null, `${state.conflictKind === 'draft'
@@ -6025,6 +6027,7 @@ export const __internals = {
   collectHeadings,
   ImageLightbox,
   FileLinkEditor,
+  ensureHeaderBridge,
   FootnoteTooltip,
   FootnoteEditor,
   commitFootnote,

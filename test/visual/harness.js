@@ -103,6 +103,34 @@ const requireStub = (specifier) => {
 const exports = chunk.factory(requireStub)
 const EditorBody = exports.EditorBody
 
+// Mock native document header for the standalone visual harness. Production
+// uses the real `sidebar.right.tab.document.action` slot.
+const headerStyle = document.createElement('style')
+headerStyle.textContent = `
+  #mock-native-header { position: fixed; inset: 0 0 auto 0; z-index: 1000; height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: #fff; border-bottom: 1px solid var(--dsw-alias-border-l1); font: 12px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; color: var(--dsw-alias-label-secondary); }
+  #root { height: calc(100% - 42px) !important; margin-top: 42px; }
+  .mock-native-path { color: var(--dsw-alias-label-primary); font-weight: 500; }
+  .mock-native-spacer { flex: 1; }
+  .mock-native-action { border: 0; border-radius: 5px; padding: 2px 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  .mock-native-action:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+  .mock-native-count { color: var(--dsw-alias-label-secondary); }
+`
+document.head.append(headerStyle)
+const headerHost = document.createElement('div')
+headerHost.id = 'mock-native-header'
+headerHost.innerHTML = '<span class="mock-native-path">Markdown 编辑器示例</span><span class="mock-native-spacer"></span><span id="mock-native-actions"></span>'
+document.body.append(headerHost)
+const headerBridge = exports.__internals.ensureHeaderBridge('visual-tab')
+function MockHeaderActions() {
+  const snapshot = React.useSyncExternalStore(headerBridge.subscribe, headerBridge.getSnapshot, headerBridge.getSnapshot)
+  if (snapshot === null) return null
+  return React.createElement(React.Fragment, null,
+    React.createElement('span', { className: 'mock-native-count' }, snapshot.countText),
+    React.createElement('button', { className: 'mock-native-action', type: 'button', onClick: snapshot.onOrganize }, snapshot.organizeText),
+    React.createElement('span', { className: 'mock-native-count' }, snapshot.statusText))
+}
+createRoot(document.getElementById('mock-native-actions')).render(React.createElement(MockHeaderActions))
+
 const root = createRoot(document.getElementById('root'))
 const Toolbar = exports.__internals.SelectionToolbar
 root.render(React.createElement(EditorBody, {
