@@ -5038,6 +5038,7 @@ export function EditorBody(props) {
   // protocol is a compile-time type argument, not a runtime argument).
   const fileMeta = typeof useResource === 'function' ? useResource(resourceAddress) : undefined
   const absolutePath = typeof fileMeta?.value?.absolutePath === 'string' ? fileMeta.value.absolutePath : undefined
+  const resourceVersion = typeof fileMeta?.value?.version === 'string' ? fileMeta.value.version : undefined
   const absolutePathRef = useRef(absolutePath)
   absolutePathRef.current = absolutePath
 
@@ -5308,6 +5309,7 @@ export function EditorBody(props) {
           bytes: disk.bytes,
           notice: snap.dirty ? t('external.touched') : snap.notice,
         })
+        contentRef.current.loaded(disk.version)
         return
       }
       if (!snap.dirty) {
@@ -5334,6 +5336,9 @@ export function EditorBody(props) {
         message: '',
         notice: '',
       })
+      // Our conflict bar owns the choice; reporting the observed version here
+      // keeps DSH's generic stale-file banner from duplicating it.
+      contentRef.current.loaded(disk.version)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
       const snap = stateRef.current
@@ -5398,6 +5403,17 @@ export function EditorBody(props) {
     revisionRef.current = revision
     void reconcile()
   }, [reconcile, revision])
+
+  // DSH's native preview watches file metadata independently. When its
+  // observed version advances, reconcile against disk and report the adopted
+  // version back, so the native "file changed / reload" banner stays hidden.
+  useEffect(() => {
+    if (resourceVersion === undefined) return
+    const snap = stateRef.current
+    if (snap.phase !== 'ready' || snap.saving || snap.conflict) return
+    if (resourceVersion === snap.baseVersion) return
+    void reconcile()
+  }, [reconcile, resourceVersion])
 
   /**
    * Write the buffer through the Host route, retrying a stale version once when
@@ -5473,9 +5489,9 @@ export function EditorBody(props) {
             notice: t('external.loaded'),
             message: '',
           })
+          contentRef.current.loaded(disk.version)
           if (latest.text === text) {
             clearDraft(draftKey(current))
-            contentRef.current.loaded(disk.version)
           } else if (latest.text !== undefined) {
             persistDraft({ text: latest.text, eol: latest.eol, bom: latest.bom, baseVersion: disk.version })
           }
@@ -5484,6 +5500,7 @@ export function EditorBody(props) {
         if (disk.text === snap.savedText) {
           SHARED_VERSIONS.set(key, { version: disk.version, savedText: disk.text })
           patch({ baseVersion: disk.version })
+          contentRef.current.loaded(disk.version)
           if (retries < MAX_STALE_RETRIES) {
             patch({ saving: false })
             await saveNow({ retries: retries + 1 })

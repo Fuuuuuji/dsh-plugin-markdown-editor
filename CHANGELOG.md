@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.3] - 2026-12-13
+
+### Fixed
+
+- The native "文件已更新，当前显示为旧内容 / 重新载入" banner is suppressed for the Markdown renderer; reload/touch status appears in the native header only.
+- Metadata-only version changes are now reported back to DSH's preview, so its observed version stays in sync and does not trigger a stale-banner flash.
+
 ## [3.3.2] - 2026-12-13
 
 ### Changed

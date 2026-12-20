@@ -172,6 +172,7 @@ assert.ok(slotRegistrations.some((entry) => entry.definition.name === 'sidebar.r
 assert.equal(menuContributions.length, 1, 'table context menu contribution registered')
 assert.equal(menuContributions[0].target, mainExports.__internals.TABLE_MENU_KIND)
 assert.equal(typeof mainExports.__internals.menuBridge.open, 'function', 'menu bridge open installed')
+assert.match(document.head.querySelector('style[data-dsh-markdown-editor-banner]')?.textContent ?? '', /data-textpreview-changed/, 'native reload banner is suppressed for the Markdown renderer')
 
 const tableMenuView = mainExports.__internals.tableMenuActions(
   { row: 1, column: 0, columns: 3, bodyRows: 2, align: 'left' }, (key) => key,
@@ -2182,6 +2183,43 @@ assert.ok(pasteView.state.doc.toString().includes('.svg)'), 'the pasted SVG inse
 assert.ok(pasteView.contentDOM.querySelectorAll('.mde-image').length >= 3, 'an image MIME/extension inserts image Markdown even if the Host returns a file card')
 await act(async () => { pasteRoot.unmount() })
 pasteContainer.remove()
+
+/* ---------------- metadata-only touch reports version to native preview ---------------- */
+const syncContainer = document.createElement('div')
+document.body.appendChild(syncContainer)
+let syncVersion = 'v1'
+let syncObserved = 'v1'
+let syncText = '# Sync test\n\nbody\n'
+const syncLoaded = []
+const syncRuntime = {
+  readFile: async () => ({ data: new TextEncoder().encode(syncText), version: syncVersion, bytes: syncText.length }),
+  statFile: async () => ({ version: syncVersion, bytes: syncText.length }),
+  saveFile: async () => ({ ok: true, version: 'v9' }),
+  createFile: async () => ({ ok: true, version: 'v9' }),
+}
+const syncContent = { kind: 'renderer', revision: 0, loaded: (version) => syncLoaded.push(version), failed() {}, reload() {} }
+const syncUseTabInfo = () => ({ tab: { id: 'sync-body-tab', actions: { openResource() {} } } })
+const syncUseResource = () => ({ status: 'live', value: { absolutePath: '/notes/sync.md', version: syncObserved } })
+const syncT = (key) => key
+const syncProps = () => ({
+  content: syncContent,
+  resourceAddress: 'dsh-resource://file/session/sess-sync/notes/sync.md',
+  t: syncT,
+  useTabInfo: syncUseTabInfo,
+  wrap: true,
+  runtime: syncRuntime,
+  useResource: syncUseResource,
+})
+let syncRoot
+await act(async () => { syncRoot = createRoot(syncContainer); syncRoot.render(React.createElement(chunkExports.EditorBody, syncProps())); await new Promise((resolve) => setTimeout(resolve, 60)) })
+assert.deepEqual(syncLoaded, ['v1'], 'initial render reports its loaded version')
+syncVersion = 'v2'
+syncObserved = 'v2'
+await act(async () => { syncRoot.render(React.createElement(chunkExports.EditorBody, syncProps())); await new Promise((resolve) => setTimeout(resolve, 160)) })
+assert.ok(syncLoaded.includes('v2'), 'a metadata-only version change is reported to the native preview')
+assert.equal(syncContainer.querySelector('.mde-conflict'), null, 'a metadata-only touch creates no conflict or reload banner state')
+await act(async () => { syncRoot.unmount() })
+syncContainer.remove()
 
 /* ---------------- header file picker adds non-image attachments ---------------- */
 const attachContainer = document.createElement('div')

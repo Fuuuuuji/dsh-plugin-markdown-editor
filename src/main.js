@@ -478,10 +478,31 @@ function MarkdownHeaderActions({ useTabInfo }) {
   )
 }
 
+/**
+ * Hide DSH's generic stale-file banner for this renderer only. The editor
+ * reports adopted versions back to the preview and surfaces reload/touch state
+ * in the native header status, so the banner would only duplicate it and flash
+ * the layout.
+ * @returns {() => void} style cleanup.
+ */
+function suppressNativeStaleBanner() {
+  if (typeof document === 'undefined' || document.head === null) return () => {}
+  const attr = 'data-dsh-markdown-editor-banner'
+  let style = document.head.querySelector(`style[${attr}]`)
+  if (style === null) {
+    style = document.createElement('style')
+    style.setAttribute(attr, '')
+    style.textContent = `[data-document-preview="${DOC_ID}"] [data-textpreview-changed] { display: none !important; }`
+    document.head.append(style)
+  }
+  return () => { style.remove() }
+}
+
 export function apply(ctx) {
   ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'markdown-editor: dictionaries')
   const t = ctx.locale.bind(NS)
   const runtime = createRuntime(ctx, { quoteActions: quoteActionsBySession })
+  ctx.effect(() => suppressNativeStaleBanner(), 'markdown-editor: native stale banner suppression')
   // Extended-syntax renderers live in a registry owned by this plugin and
   // provided as `ctx.markdownExtras`, so other plugins can override any of them.
   const extras = createExtraRegistry()
