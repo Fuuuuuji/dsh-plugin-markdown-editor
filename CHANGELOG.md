@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.4.0] - 2026-12-21
+
+### Added
+
+- A default document title bar above the editable body, resolved from frontmatter `title` or the file name.
+- Markdown H1 is now free for body sections; the title bar is not part of the outline or document source.
+
 ## [3.3.3] - 2026-12-13
 
 ### Fixed

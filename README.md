@@ -13,6 +13,7 @@ Edit Markdown directly in DeepSeek Harness's right-side preview. No external edi
 ## Features
 
 - **WYSIWYG editing** — headings, lists, tasks, quotes, inline formats, links, math and footnotes edit in the typeset view.
+- **Default document title** — a title bar above the body shows the file name (or frontmatter `title`), leaving Markdown H1 for body sections.
 - **Floating format bar** — selecting text reveals its Markdown source and the matching controls.
 - **Quote to conversation** — send selected document or table text into the session composer as a native quote.
 - **Editable tables** — edit cells, change alignment, and drag rows or columns to reorder.

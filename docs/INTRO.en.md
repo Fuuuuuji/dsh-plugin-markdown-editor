@@ -9,6 +9,7 @@ Edit Markdown directly in DSH's right-side preview. No external editor, no split
 ## Features
 
 - **WYSIWYG editing** — headings, lists, tasks, quotes, inline formats, links, math and footnotes in place.
+- **Default document title** — shows the file name or frontmatter `title` above the body, leaving Markdown H1 for sections.
 - **Floating format bar** — selection reveals Markdown source and matching controls.
 - **Quote to conversation** — send selected document or table text into the composer as a native quote.
 - **Editable tables** — cells, alignment, row and column dragging.

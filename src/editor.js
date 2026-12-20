@@ -474,6 +474,30 @@ function insertFileMarkdown(view, at, path, label) {
 }
 
 /**
+ * Resolve the default document title: frontmatter `title`, else the file stem.
+ * The title renders above the editable body, leaving Markdown H1 for sections.
+ * @param {string | undefined} absolutePath - file path shown by the preview.
+ * @param {string} text - current document source.
+ * @returns {string} display title, empty when none can be derived.
+ */
+function documentTitleFor(absolutePath, text) {
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(text)
+  if (frontmatter !== null) {
+    const match = /^title\s*:\s*(.+?)\s*$/mu.exec(frontmatter[1])
+    if (match !== null) {
+      let value = match[1].trim()
+      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1).trim()
+      }
+      if (value.length > 0) return value
+    }
+  }
+  const base = String(absolutePath ?? '').replace(/\\/gu, '/').split('/').pop() ?? ''
+  const stem = base.replace(/\.[^.]+$/u, '').trim()
+  return stem.length > 0 ? stem : ''
+}
+
+/**
  * A readable alt label for one pasted/dropped image.
  * @param {File} file - source file.
  * @returns {string} alt text.
@@ -887,6 +911,10 @@ const CSS_TEXT = `
 @keyframes mde-toc-preview-enter { from { opacity: 0; transform: translate(4px, -50%); } to { opacity: 1; transform: translate(0, -50%); } }
 @media (max-width: 900px) { .mde-toc { display: none; } }
 
+.mde-doc-titlebar { flex: 0 0 auto; padding: 22px 0 8px; }
+.mde-doc-title { box-sizing: border-box; width: min(100%, 960px); margin: 0 auto; padding: 0 44px; color: var(--dsw-alias-label-primary); font-size: 28px; line-height: 1.34; font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.mde-root[data-has-doc-title="true"] .mde-cm .cm-content { padding-top: 14px; }
+@media (max-width: 820px) { .mde-doc-title { padding: 0 22px; font-size: 24px; } }
 .mde-cm .cm-editor { height: 100%; background: transparent; }
 .mde-cm .cm-editor.cm-focused { outline: none; }
 .mde-cm .cm-scroller { overflow: auto; font-family: var(--mde-font-ui); }
@@ -5039,6 +5067,7 @@ export function EditorBody(props) {
   const fileMeta = typeof useResource === 'function' ? useResource(resourceAddress) : undefined
   const absolutePath = typeof fileMeta?.value?.absolutePath === 'string' ? fileMeta.value.absolutePath : undefined
   const resourceVersion = typeof fileMeta?.value?.version === 'string' ? fileMeta.value.version : undefined
+  const docTitle = useMemo(() => documentTitleFor(absolutePath, state.text), [absolutePath, state.text])
   const absolutePathRef = useRef(absolutePath)
   absolutePathRef.current = absolutePath
 
@@ -5967,8 +5996,12 @@ export function EditorBody(props) {
 
   const externalBytes = typeof state.externalText === 'string' ? state.externalText.length : 0
 
-  return h('div', { className: 'mde-root', 'data-markdown-editor': 'p1' },
+  return h('div', { className: 'mde-root', 'data-markdown-editor': 'p1', 'data-has-doc-title': docTitle.length > 0 ? 'true' : undefined },
     h('style', null, CSS_TEXT),
+    docTitle.length > 0
+      ? h('div', { className: 'mde-doc-titlebar' },
+        h('div', { className: 'mde-doc-title', role: 'heading', 'aria-level': 1 }, docTitle))
+      : null,
     state.conflict
       ? h('div', { className: 'mde-conflict', role: 'alert' },
         h('span', null, `${state.conflictKind === 'draft'
@@ -6041,6 +6074,7 @@ export const __internals = {
   ImageLightbox,
   FileLinkEditor,
   ensureHeaderBridge,
+  documentTitleFor,
   FootnoteTooltip,
   FootnoteEditor,
   commitFootnote,

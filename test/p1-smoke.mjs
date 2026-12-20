@@ -276,6 +276,8 @@ const chunkExports = await mainExports.__internals.loadEditorChunk()
 assert.equal(typeof chunkExports.EditorBody, 'function')
 const internals = chunkExports.__internals
 assert.equal(typeof internals.buildDecorations, 'function')
+assert.equal(internals.documentTitleFor('/notes/算法.md', '# 标题\n'), '算法', 'the default title comes from the file name')
+assert.equal(internals.documentTitleFor('/notes/算法.md', '---\ntitle: "My Note"\n---\n# 标题\n'), 'My Note', 'frontmatter title overrides the file name')
 
 const headerRegistration = slotRegistrations.find((entry) => entry.definition.name === 'sidebar.right.tab.document.action')
 assert.ok(headerRegistration !== undefined, 'native header action component is registered')
@@ -2108,6 +2110,7 @@ await act(async () => {
   await new Promise((resolve) => setTimeout(resolve, 50))
 })
 assert.ok(container.querySelector('.cm-editor'), 'CodeMirror view mounts inside the body')
+assert.ok(container.querySelector('.mde-doc-title')?.textContent.includes('a'), 'the default document title bar renders above the body')
 assert.ok(container.querySelector('.cm-content')?.textContent.includes('Title'), 'loaded document renders')
 const bodyHeader = internals.ensureHeaderBridge('body-tab-1').getSnapshot()
 assert.ok(bodyHeader !== null && bodyHeader.countText.includes('conflict.chars'), 'the native header receives word count and status')

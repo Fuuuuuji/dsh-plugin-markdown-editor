@@ -62,7 +62,7 @@ const defaultDoc = [
   '普通段落，用于对比列表行的行高与换行。',
 ].join('\n')
 
-const showcaseDoc = demoDoc
+const showcaseDoc = demoDoc.replace(/^# [^\n]*\n+/u, '').replace(/^## /gmu, '# ')
 const doc = showcase ? showcaseDoc : defaultDoc
 
 const registry = createExtraRegistry()
@@ -118,7 +118,7 @@ headerStyle.textContent = `
 document.head.append(headerStyle)
 const headerHost = document.createElement('div')
 headerHost.id = 'mock-native-header'
-headerHost.innerHTML = '<span class="mock-native-path">Markdown 编辑器示例</span><span class="mock-native-spacer"></span><span id="mock-native-actions"></span><button class="mock-native-action">Markdown</button><button class="mock-native-action" title="刷新">↻</button>'
+headerHost.innerHTML = '<span class="mock-native-path">/Notes/深度学习/Markdown 编辑器示例.md</span><span class="mock-native-spacer"></span><span id="mock-native-actions"></span><button class="mock-native-action">Markdown</button><button class="mock-native-action" title="刷新">↻</button>'
 document.body.append(headerHost)
 const headerBridge = exports.__internals.ensureHeaderBridge('visual-tab')
 function MockHeaderActions() {
@@ -135,7 +135,7 @@ const root = createRoot(document.getElementById('root'))
 const Toolbar = exports.__internals.SelectionToolbar
 root.render(React.createElement(EditorBody, {
   content: { kind: 'renderer', revision: 0, loaded() {}, failed() {}, reload() {} },
-  resourceAddress: 'dsh-resource://file/session/s/notes/%E7%A4%BA%E4%BE%8B.md',
+  resourceAddress: 'dsh-resource://file/session/s/notes/Markdown%20%E7%BC%96%E8%BE%91%E5%99%A8%E7%A4%BA%E4%BE%8B.md',
   t: (key) => showcase ? ({
     'viewer.label': 'Markdown 编辑器',
     'conflict.chars': '字',
@@ -151,7 +151,7 @@ root.render(React.createElement(EditorBody, {
   useTabInfo: () => ({ tab: { id: 'visual-tab', actions: { openResource() {} } } }),
   wrap: true,
   runtime,
-  useResource: () => ({ status: 'live', value: { absolutePath: '/notes/示例.md' } }),
+  useResource: () => ({ status: 'live', value: { absolutePath: '/notes/Markdown 编辑器示例.md' } }),
   extras: registry,
   loadChunk: async (specifier) => ({ renderTeX: (tex) => tex, source: specifier }),
   menuBridge: { open() {}, run: null },
