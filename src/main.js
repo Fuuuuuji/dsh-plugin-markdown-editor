@@ -445,8 +445,11 @@ function MarkdownHeaderActions({ useTabInfo }) {
       .mde-native-actions { display: inline-flex; order: -1; align-items: center; gap: 2px; min-width: 0; color: var(--dsw-alias-label-secondary); font: 12px/1.4 var(--mde-native-font, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif); white-space: nowrap; }
       .mde-native-count { padding: 0 4px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
       .mde-native-action { border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; padding: 2px 6px; cursor: pointer; }
+      .mde-native-save { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .mde-native-action:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
       .mde-native-action:disabled { opacity: .5; cursor: default; }
+      span.mde-native-action { cursor: default; }
+      span.mde-native-action:hover { background: transparent; color: inherit; }
       .mde-native-save[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary); }
       .mde-native-save[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
       @media (max-width: 900px) { .mde-native-count { display: none; } }
@@ -458,14 +461,20 @@ function MarkdownHeaderActions({ useTabInfo }) {
       onClick: snapshot.onOrganize,
     }, snapshot.organizeText),
     h('span', { className: 'mde-native-count' }, snapshot.countText),
-    h('button', {
-      className: 'mde-native-action mde-native-save',
-      type: 'button',
-      'data-tone': snapshot.statusTone,
-      disabled: snapshot.saving || snapshot.conflict || !snapshot.dirty,
-      title: snapshot.dirty ? '保存' : snapshot.statusText,
-      onClick: snapshot.onSave,
-    }, snapshot.statusText),
+    snapshot.dirty && !snapshot.saving && !snapshot.conflict
+      ? h('button', {
+        className: 'mde-native-action mde-native-save',
+        type: 'button',
+        'data-tone': snapshot.statusTone,
+        title: snapshot.statusText,
+        onClick: snapshot.onSave,
+      }, snapshot.statusText)
+      : h('span', {
+        className: 'mde-native-action mde-native-save',
+        'data-tone': snapshot.statusTone,
+        role: 'status',
+        title: snapshot.statusText,
+      }, snapshot.statusText),
   )
 }
 

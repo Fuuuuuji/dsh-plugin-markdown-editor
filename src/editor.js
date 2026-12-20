@@ -857,7 +857,6 @@ const CSS_TEXT = `
 .mde-btn { border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 .mde-btn:disabled { opacity: 0.45; cursor: default; }
 .mde-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); font-size: 12px; color: var(--dsw-alias-state-warn-primary); }
-.mde-notice { padding: 4px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .mde-center { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; font-size: 13px; color: var(--dsw-alias-label-secondary); }
 .mde-cm-wrap { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .mde-cm { flex: 1 1 auto; min-height: 0; overflow: hidden; }
@@ -5925,8 +5924,8 @@ export function EditorBody(props) {
     headerBridge.setSnapshot({
       countText: `${state.text.length} ${t('conflict.chars')}`,
       organizeText: organizing ? t('image.organizing') : t('image.organize'),
-      statusText: status.text,
-      statusTone: status.tone,
+      statusText: state.notice.length > 0 && !state.conflict ? state.notice : status.text,
+      statusTone: state.notice.length > 0 && !state.conflict ? 'idle' : status.tone,
       dirty: state.dirty,
       saving: state.saving,
       conflict: state.conflict,
@@ -5935,7 +5934,7 @@ export function EditorBody(props) {
       onSave: () => { void saveNow() },
     })
     return undefined
-  }, [headerBridge, organizing, organizeImages, saveNow, state.conflict, state.dirty, state.phase, state.saving, state.text, status, t])
+  }, [headerBridge, organizing, organizeImages, saveNow, state.conflict, state.dirty, state.notice, state.phase, state.saving, state.text, status, t])
 
   useEffect(() => () => { headerBridge.setSnapshot(null) }, [headerBridge])
 
@@ -5969,9 +5968,6 @@ export function EditorBody(props) {
           ? null
           : h('button', { className: 'mde-btn', type: 'button', onClick: () => { void backupAndOverwrite() } }, t('action.overwrite')),
         h('button', { className: 'mde-btn', type: 'button', onClick: () => { void saveCopy() } }, t('action.copy')))
-      : null,
-    state.notice.length > 0 && !state.conflict
-      ? h('div', { className: 'mde-notice', role: 'status' }, state.notice)
       : null,
     state.phase === 'reading' || state.phase === 'idle'
       ? h('div', { className: 'mde-center', role: 'status' }, t('status.reading'))

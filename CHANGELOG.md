@@ -2,6 +2,13 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.2] - 2026-12-13
+
+### Changed
+
+- Removed the in-body notice bar. External reloads, metadata touches, organize results and other transient messages now appear in the native header status instead, eliminating the layout shift and flicker caused by appearing/disappearing notices.
+- The header status is plain text when the document is clean and becomes a save button when dirty.
+
 ## [3.3.1] - 2026-12-13
 
 ### Changed
